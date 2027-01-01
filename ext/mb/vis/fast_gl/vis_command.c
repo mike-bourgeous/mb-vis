@@ -780,7 +780,7 @@ static void reparent_dataset(struct dataset *data, char *args)
 	vis_set_dataset_parent(data, d2);
 
 	if (vis_dataset_in_cycle(data)) {
-		ERROR_OUT("Datasets %d and %d are each other's parents, so they won't be drawn\n", data->id, id);
+		ERROR_OUT("The parents of dataset %d form a loop, so it won't be drawn\n", data->id);
 	}
 }
 

@@ -322,20 +322,17 @@ void vis_set_dataset_parent(struct dataset *data, struct dataset *parent)
 	}
 }
 
-// Returns nonzero if the dataset is one of its own parents, directly or not.
-// Nothing draws datasets like that, or their children.
+// Returns nonzero if the dataset is one of its own parents, directly or not, or
+// if it belongs to a dataset like that.  Nothing draws those.
 int vis_dataset_in_cycle(struct dataset *data)
 {
-	// The limit is for when the dataset only leads to a cycle
-	int limit = vis_state.datasets->count;
-
-	for (struct dataset *d = data->parent; d && limit > 0; d = d->parent, limit--) {
-		if (d == data) {
-			return 1;
-		}
+	// There can't be more parents than datasets without repeating any
+	struct dataset *d = data;
+	for (unsigned int i = 0; d && i <= vis_state.datasets->count; i++) {
+		d = d->parent;
 	}
 
-	return 0;
+	return d != NULL;
 }
 
 static void clear_dataset(struct dataset *data)

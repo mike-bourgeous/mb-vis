@@ -135,7 +135,7 @@ RSpec.describe(MB::Vis::FastGL) do
 
     it 'say when datasets are their own parents' do
       expect { run_commands('DATASET 1 PARENT 2', 'DATASET 2 PARENT 1') }
-        .to output(/Datasets 2 and 1 are each other's parents/).to_stderr_from_any_process
+        .to output(/parents of dataset 2 form a loop/).to_stderr_from_any_process
     end
   end
 
