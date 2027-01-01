@@ -31,24 +31,13 @@
 
 struct visualization_state vis_state;
 
-static glhtui_glyphset *load_font(const char *filename)
-{
-	glhtui_glyphset *font = render_glyphset(filename, 300);
-
-	if (font == NULL) {
-		ERROR_OUT("Error rendering font %s\n", filename);
-	}
-
-	return font;
-}
-
 /* Initialize the layer */
 int vis_init(void)
 {
 	INFO_OUT("Visualization layer init\n");
 
-	vis_state.label_font = load_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
-	vis_state.mono_font = load_font("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");
+	vis_state.label_font = render_glyphset("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 300);
+	vis_state.mono_font = render_glyphset("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 300);
 	if (vis_state.label_font == NULL || vis_state.mono_font == NULL) {
 		return -1;
 	}

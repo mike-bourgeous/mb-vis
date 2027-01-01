@@ -6,7 +6,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 # allow opening a window without a display (xvfb-run -a COMMAND).
 RUN apt-get -y update && apt-get -y upgrade && apt-get -y --no-install-recommends install \
 	build-essential bash-completion git pkgconf vim less ripgrep jq \
-	libgl-dev libglu-dev libglx-dev xorg-dev \
+	libgl-dev libglu-dev libglx-dev xorg-dev libfreetype-dev fonts-dejavu-core \
 	xvfb xauth x11-utils mesa-utils libgl1-mesa-dri libegl1 gdb valgrind
 
 # GPU: with Docker's NVIDIA runtime these choose the driver libraries to mount

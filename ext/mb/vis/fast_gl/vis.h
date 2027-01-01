@@ -21,8 +21,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "freetype.h"
 #include "nlutils.h"
-#include "vis_font.h"
 
 #ifndef MIN
 # define MIN(a, b) MIN_NUM(a, b)

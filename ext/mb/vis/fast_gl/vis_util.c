@@ -122,9 +122,9 @@ float random_float(float min, float max)
 	return min + (max - min) * ((float)rand() / (float)RAND_MAX);
 }
 
-// Wraps x to the range from 0 (inclusive) to y (exclusive).
+// Wraps x to be between 0 and y, like Ruby's % operator instead of fmod.
+// Copied from mb-sound.
 double wrap_float(double x, double y)
 {
-	double wrapped = fmod(x, y);
-	return wrapped < 0 ? wrapped + y : wrapped;
+	return x - y * floor(x / y);
 }
