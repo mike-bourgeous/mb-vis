@@ -60,9 +60,11 @@ SHARED_DIRS="memory:projects/-mb-vis/memory skills:skills plans:plans rules:rule
 # container.
 LOCAL_GH="${LOCAL_GH:-$HOME/.mb-vis-gh}"
 # Folders to mount every time, per machine and never shared.  Each line has a
-# host folder, its path in the container, and ro or rw, without spaces in the
-# paths.  --ro and --mount replace a line with the same path in the container.
+# host folder, its path in the container, and ro or rw.  The host folder can have
+# spaces, without quotes.  --ro and --mount replace a line with the same path in
+# the container.
 #   ~/devel/mb-util   /mb-util   ro
+#   ~/My Videos       /videos    ro   # comment
 LOCAL_MOUNTS="${LOCAL_MOUNTS:-$HOME/.mb-vis-mounts}"
 # X11 login cookie for --x11, rewritten each time this script runs because it
 # changes with every desktop login.  Mounted at /x11.
@@ -180,15 +182,21 @@ fi
 # by a command line option.
 listed_mounts()
 {
-	local host ctr mode rest spec number=0
+	local line host ctr mode spec number=0
+	# Everything before the last two columns is the host folder.  Colons
+	# separate the parts of a mount, so they can't be in a path.
+	local format='^([/~][^:]*[^:[:space:]])[[:space:]]+(/[^:[:space:]]+)[[:space:]]+(ro|rw)([[:space:]]+#.*)?$'
 	[[ -f "$LOCAL_MOUNTS" ]] || return 0
-	while read -r host ctr mode rest || [[ -n "$host" ]]; do
+	while read -r line || [[ -n "$line" ]]; do
 		number=$((number + 1))
-		[[ -z "$host" || "$host" = \#* ]] && continue
-		if [[ "$host" != [/~]* || "$ctr" != /* || ( "$mode" != ro && "$mode" != rw ) || ( -n "$rest" && "$rest" != \#* ) ]]; then
+		[[ -z "$line" || "$line" = \#* ]] && continue
+		if ! [[ "$line" =~ $format ]]; then
 			echo "$LOCAL_MOUNTS line $number should be: HOST_FOLDER CONTAINER_PATH ro|rw" >&2
 			return 1
 		fi
+		host="${BASH_REMATCH[1]}"
+		ctr="${BASH_REMATCH[2]}"
+		mode="${BASH_REMATCH[3]}"
 		for spec in ${extra_mounts[@]+"${extra_mounts[@]}"}; do
 			spec="${spec#*:}"
 			[[ "${spec%%:*}" = "$ctr" ]] && continue 2
