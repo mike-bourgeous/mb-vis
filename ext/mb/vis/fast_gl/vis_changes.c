@@ -678,6 +678,11 @@ static int append_change(VALUE key, VALUE value, VALUE data)
 	size_t size = sizeof(struct dataset_change) + num_points * sizeof(struct datapoint);
 	size = (size + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t);
 
+	// Nothing is sent if there aren't any changes
+	if (!args->w->last) {
+		push_new_item(args->w, 0)->run = apply_changes;
+	}
+
 	struct dataset_change *change = push_extend_item(args->w, size);
 	change->size = size;
 	change->id = args->id;
@@ -708,7 +713,6 @@ static void append_datasets(struct vis_queue_write *w, VALUE datasets)
 {
 	struct update_args args = { .w = w };
 
-	push_new_item(w, 0)->run = apply_changes;
 	rb_hash_foreach(datasets, append_dataset, (VALUE)&args);
 }
 

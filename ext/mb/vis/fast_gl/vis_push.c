@@ -6,6 +6,8 @@
 #include <numo/narray.h>
 #include <ruby/thread.h>
 
+#define MAX_SPARE_BYTES 1048576
+
 static void *push_item(void *data)
 {
 	vis_queue_push(data);
@@ -63,15 +65,20 @@ struct vis_item *push_new_item(struct vis_queue_write *w, size_t bytes)
 	return item;
 }
 
-// Adds zeroed space to the end of the last item of a write, and returns it.  This
-// is only valid until the next call.  Raises an error if there isn't enough memory.
+// Adds zeroed space to the end of a write's only item, and returns it.  This is
+// only valid until the next call.  Raises an error if there isn't enough memory.
 void *push_extend_item(struct vis_queue_write *w, size_t bytes)
 {
+	if (w->count != 1) {
+		rb_raise(rb_eRuntimeError, "BUG: can only extend a single item, not %zu", (size_t)w->count);
+	}
+
 	struct vis_item *item = w->last;
 	size_t needed = item->bytes + bytes;
 
 	if (needed > item->capacity) {
-		size_t capacity = MAX_NUM(needed, item->capacity * 2);
+		// Leave room for more small changes, but don't double a large array
+		size_t capacity = needed + MIN_NUM(needed, MAX_SPARE_BYTES);
 		if (!(item = vis_queue_resize(w, capacity))) {
 			rb_memerror();
 		}

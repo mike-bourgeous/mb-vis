@@ -4,8 +4,7 @@
  */
 #include "vis.h"
 
-// Swap dataset buffers (new becomes current, current becomes new), and grow
-// the new/incoming buffer to at least the size of the current buffer.
+// Swap dataset buffers (new becomes current, current becomes new).
 static void swap_data_buffers(void)
 {
 	vis_push_dataset(&vis_state.new_data, &vis_state.current_data);

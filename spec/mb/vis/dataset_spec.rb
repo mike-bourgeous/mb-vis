@@ -40,9 +40,9 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
     Numo::SFloat.zeros(0, 8)
   end
 
-  # Returns the X coordinates of the dataset's points
-  def shown
-    dataset.state[:points].to_a.filter_map(&:first) # NArrays without any rows return [[]]
+  # Returns the X coordinates of a dataset's points
+  def shown(id = 1)
+    MB::Vis.dataset(id).state[:points].to_a.filter_map(&:first) # NArrays without any rows return [[]]
   end
 
   # Returns a dataset's state without what changes over time
@@ -270,6 +270,14 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
       end
     end
 
+    it 'can use the scratch dataset after pushing it to a new dataset' do
+      MB::Vis::FastGL.push(
+        points(1), 'DATASET 1 PUSH', 'DATASET 2 PUSH', 'DATASET 3 APPEND', 'DATASET 4 PREPEND',
+        points(2), 'DATASET 5 PUSH', 'DATA 3 0 0 1 1 1 1 0', 'DATASET 6 PUSH'
+      )
+      expect((1..6).map { |id| shown(id) }).to eq([[1], [], [], [], [2], [3]])
+    end
+
     it 'accepts views of other arrays' do
       dataset.points = points(1, 2, 3, 4)[(0..).step(2), true]
       expect(shown).to eq([1, 3])
@@ -314,6 +322,12 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
       expect(MB::Vis.update).to be(true)
       expect(MB::Vis.update(7 => {})).to be(true)
       expect(settings(7)).to be_nil
+    end
+
+    it 'does nothing without any changes after the window closes', :aggregate_failures do
+      MB::Vis::GL.stop
+      expect(MB::Vis.update(7 => {})).to be(true)
+      expect { MB::Vis.update(7 => { clear: true }) }.to raise_error(RuntimeError)
     end
 
     it 'raises an error for the wrong types', :aggregate_failures do

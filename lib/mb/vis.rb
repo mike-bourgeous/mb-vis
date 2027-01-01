@@ -31,6 +31,9 @@ module MB
     # Example:
     #     MB::Vis.update(wave => { points: points }, 2 => { position: [0, 1, 0] })
     #
+    #     changes = bars.to_h { |bar| [bar, { visible: 0.5 }] }
+    #     MB::Vis.update(**changes)
+    #
     # See Dataset#update for +:timeout+ and the return value.
     def self.update(timeout: nil, **changes)
       FastGL.update_datasets(changes, timeout: timeout)
