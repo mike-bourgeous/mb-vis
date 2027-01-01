@@ -10,6 +10,11 @@ RSpec.describe(MB::Vis::GL) do
       expect(described_class.swap).to be_an(Integer)
     end
 
+    it 'keeps the window open if there is no request to close it' do
+      described_class.open('mb-vis spec', width: 320, height: 240)
+      expect(described_class.poll).to be(true)
+    end
+
     it 'can reopen a window after closing it' do
       described_class.open('mb-vis spec', width: 320, height: 240)
       described_class.close
@@ -20,6 +25,12 @@ RSpec.describe(MB::Vis::GL) do
   describe '.close' do
     it 'raises an error if the window does not yet exist' do
       expect { described_class.close }.to raise_error(/not yet/)
+    end
+  end
+
+  describe '.poll' do
+    it 'raises an error if the window does not yet exist' do
+      expect { described_class.poll }.to raise_error(/not initialized/)
     end
   end
 

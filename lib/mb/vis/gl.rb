@@ -23,6 +23,15 @@ module MB
         FastGL.kill_window
       end
 
+      # Handles window events, such as resizing and key presses.  Call this once
+      # per frame.  Alt+Enter toggles fullscreen.
+      #
+      # Returns false if the user asked to close the window (e.g. with its close
+      # button or Escape), true otherwise.  The window stays open until #close.
+      def poll
+        FastGL.handle_events
+      end
+
       # Swaps the front and back buffers.
       #
       # Returns the number of screen refreshes since the last swap.

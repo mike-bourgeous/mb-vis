@@ -5,7 +5,7 @@
 #
 # Try:
 #     GL.open
-#     600.times do GL.swap end
+#     GL.swap while GL.poll # Until Escape or the close button is pressed
 #     GL.close
 #
 # frozen_string_literal: true
