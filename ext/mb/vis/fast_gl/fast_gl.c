@@ -512,6 +512,39 @@ static float get_refresh_rate(Display *dpy, Window win)
 	return refresh;
 }
 
+/*
+ * Returns a visual with the most antialiasing samples available, up to 16, or
+ * NULL if there is no suitable visual.  The caller must XFree the result.
+ */
+static XVisualInfo *choose_visual(Display *dpy, int screen, int double_buffered)
+{
+	static const int sample_counts[] = { 16, 8, 4, 2, 0 };
+
+	for (size_t i = 0; i < sizeof(sample_counts) / sizeof(sample_counts[0]); i++) {
+		int samples = sample_counts[i];
+		int attrs[] = {
+			GLX_RGBA,
+			GLX_RED_SIZE, 8,
+			GLX_GREEN_SIZE, 8,
+			GLX_BLUE_SIZE, 8,
+			GLX_ALPHA_SIZE, 8,
+			GLX_DEPTH_SIZE, 16,
+			GLX_SAMPLE_BUFFERS, samples > 0,
+			GLX_SAMPLES, samples,
+			double_buffered ? GLX_DOUBLEBUFFER : None,
+			None
+		};
+
+		XVisualInfo *vi = glXChooseVisual(dpy, screen, attrs);
+		if (vi) {
+			INFO_OUT("Using %dx antialiasing\n", samples);
+			return vi;
+		}
+	}
+
+	return NULL;
+}
+
 /* This function creates the GLX window */
 static int create_window(char *title, unsigned int *width, unsigned int *height, int fullscreen)
 {
@@ -527,33 +560,6 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 
 	XClassHint class_hint;
 
-	/* Single buffered visual attributes list */
-	int attr_list_sgl[] = {
-		GLX_RGBA,
-		GLX_RED_SIZE, 8,
-		GLX_GREEN_SIZE, 8,
-		GLX_BLUE_SIZE, 8,
-		GLX_ALPHA_SIZE, 8,
-		GLX_DEPTH_SIZE, 16,
-		GLX_SAMPLE_BUFFERS, 1,
-		GLX_SAMPLES, 16,
-		None
-	};
-
-	/* Double buffered visual attributes list */
-	int attr_list_dbl[] = {
-		GLX_RGBA,
-		GLX_DOUBLEBUFFER,
-		GLX_RED_SIZE, 8,
-		GLX_GREEN_SIZE, 8,
-		GLX_BLUE_SIZE, 8,
-		GLX_ALPHA_SIZE, 8,
-		GLX_DEPTH_SIZE, 16,
-		GLX_SAMPLE_BUFFERS, 1,
-		GLX_SAMPLES, 16,
-		None
-	};
-
 	DEBUG_OUT("Asking for %ix%i %s called %s\n", *width, *height, fullscreen ? "fullscreen mode" : "window", title);
 
 
@@ -563,10 +569,10 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	}
 	gl_win.screen = DefaultScreen(gl_win.dpy);
 
-	if((vi = glXChooseVisual(gl_win.dpy, gl_win.screen, attr_list_dbl)) == NULL)
+	if((vi = choose_visual(gl_win.dpy, gl_win.screen, 1)) == NULL)
 	{
 		ERROR_OUT2("Could not choose double buffered visual.  Trying single buffered.\n");
-		if((vi = glXChooseVisual(gl_win.dpy, gl_win.screen, attr_list_sgl)) == NULL) {
+		if((vi = choose_visual(gl_win.dpy, gl_win.screen, 0)) == NULL) {
 			ERROR_OUT2("Could not create OpenGL visual.\n");
 			return -1;
 		}
