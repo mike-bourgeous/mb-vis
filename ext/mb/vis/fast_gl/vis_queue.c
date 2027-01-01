@@ -48,16 +48,20 @@ static void lock_queue(void)
 }
 
 /*
- * Allocates an item with room for the given number of bytes of text (plus a
- * terminating 0) or points.  Returns NULL on error.
+ * Allocates an item with room for the given number of zeroed bytes, or of points
+ * if that isn't 0.  Returns NULL on error.
  */
-struct vis_item *vis_queue_alloc(size_t text_bytes, size_t num_points)
+struct vis_item *vis_queue_alloc(size_t bytes, size_t num_points)
 {
-	size_t bytes = num_points ? num_points * sizeof(struct datapoint) : text_bytes + 1;
+	if (num_points) {
+		bytes = num_points * sizeof(struct datapoint);
+	}
+
 	struct vis_item *item = calloc(1, sizeof(struct vis_item) + bytes);
 
 	if (item) {
 		item->bytes = bytes;
+		item->capacity = bytes;
 		item->num_points = num_points;
 	}
 
@@ -75,6 +79,21 @@ void vis_queue_append(struct vis_queue_write *w, struct vis_item *item)
 	w->last = item;
 	w->count++;
 	w->bytes += item->bytes;
+}
+
+// Changes the space for data in a write's only item.  Returns the item, which may
+// have moved, or NULL if there isn't enough memory (then the old one stays).
+struct vis_item *vis_queue_resize(struct vis_queue_write *w, size_t capacity)
+{
+	struct vis_item *item = realloc(w->first, sizeof(struct vis_item) + capacity);
+
+	if (item) {
+		item->capacity = capacity;
+		w->first = item;
+		w->last = item;
+	}
+
+	return item;
 }
 
 // Frees an item and all of the items after it.

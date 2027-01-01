@@ -23,5 +23,17 @@ module MB
     def self.dataset(id)
       Dataset.new(id)
     end
+
+    # Changes any number of datasets in the same frame.  This is also faster than
+    # changing them separately.  Each key is a Dataset or the ID of one, and each
+    # value is a Hash of changes for Dataset#update.
+    #
+    # Example:
+    #     MB::Vis.update(wave => { points: points }, 2 => { position: [0, 1, 0] })
+    #
+    # See Dataset#update for +:timeout+ and the return value.
+    def self.update(timeout: nil, **changes)
+      FastGL.update_datasets(changes, timeout: timeout)
+    end
   end
 end

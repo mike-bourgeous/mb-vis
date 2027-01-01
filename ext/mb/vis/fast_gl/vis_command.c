@@ -1148,7 +1148,7 @@ static int run_queue_item(struct vis_item *item)
 	if (item->request) {
 		vis_answer_state_request(item->request);
 	} else if (item->run) {
-		item->run(item->data);
+		item->run(item->data, item->bytes);
 	} else if (item->num_points) {
 		vis_append_points(&vis_state.new_data, (const struct datapoint *)item->data, item->num_points);
 	} else {

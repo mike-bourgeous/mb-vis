@@ -44,7 +44,7 @@ static void append_commands(struct vis_queue_write *w, VALUE command)
 			rb_raise(rb_eArgError, "Use an array of points instead of BINDATA");
 		}
 
-		struct vis_item *item = vis_queue_alloc(length + 1, 0);
+		struct vis_item *item = vis_queue_alloc(length + 2, 0); // Newline and terminating 0
 		append_item(w, item);
 		memcpy(item->data, line, length);
 		item->data[length] = '\n';
@@ -63,13 +63,37 @@ struct vis_item *push_new_item(struct vis_queue_write *w, size_t bytes)
 	return item;
 }
 
+// Adds zeroed space to the end of the last item of a write, and returns it.  This
+// is only valid until the next call.  Raises an error if there isn't enough memory.
+void *push_extend_item(struct vis_queue_write *w, size_t bytes)
+{
+	struct vis_item *item = w->last;
+	size_t needed = item->bytes + bytes;
+
+	if (needed > item->capacity) {
+		size_t capacity = MAX_NUM(needed, item->capacity * 2);
+		if (!(item = vis_queue_resize(w, capacity))) {
+			rb_memerror();
+		}
+	}
+
+	void *space = item->data + item->bytes;
+	memset(space, 0, bytes);
+	item->bytes = needed;
+	w->bytes += bytes;
+
+	return space;
+}
+
 /*
  * Returns an NArray for copy_points, and sets count to its number of points.
  * Raises an error if it has the wrong shape.
  */
 VALUE cast_points(VALUE points, size_t *count)
 {
-	points = rb_funcall(numo_cSFloat, rb_intern("cast"), 1, points);
+	if (CLASS_OF(points) != numo_cSFloat) {
+		points = rb_funcall(numo_cSFloat, rb_intern("cast"), 1, points);
+	}
 
 	if (RNARRAY_NDIM(points) != 2 || RNARRAY_SHAPE(points)[1] != 8) {
 		rb_raise(rb_eArgError, "Points must have 2 dimensions, with 8 columns (x, y, z, r, g, b, a, disconnect)");

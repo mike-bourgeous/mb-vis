@@ -1,5 +1,5 @@
 /*
- * FastGL.update_dataset: changes datasets using Ruby values instead of text.
+ * FastGL.update_datasets: changes datasets using Ruby values instead of text.
  *
  * Ruby's thread checks and converts each change, and the window's thread applies
  * it later.
@@ -9,52 +9,52 @@
 // Names ///////////////////////////////////////////////////////////////////////
 // These are also used for FastGL.state.
 
-const struct vis_name vis_draw_modes[] = {
-	{ "default", DRAW_DEFAULT },
-	{ "points", DRAW_POINTS },
-	{ "lines", DRAW_LINES },
-	{ "triangles", DRAW_TRIANGLES },
-	{ "triangle_fan", DRAW_FAN },
-	{ "quads", DRAW_QUADS },
-	{ NULL }
+struct vis_name vis_draw_modes[] = {
+	{ "default", DRAW_DEFAULT, 0 },
+	{ "points", DRAW_POINTS, 0 },
+	{ "lines", DRAW_LINES, 0 },
+	{ "triangles", DRAW_TRIANGLES, 0 },
+	{ "triangle_fan", DRAW_FAN, 0 },
+	{ "quads", DRAW_QUADS, 0 },
+	{ NULL, 0, 0 }
 };
 
-const struct vis_name vis_color_modes[] = {
-	{ "normal", COLOR_NORMAL },
-	{ "hue", COLOR_HUE },
-	{ "fade", COLOR_FADE },
-	{ "hue_fade", COLOR_HUE_FADE },
-	{ "alpha", COLOR_ALPHA },
-	{ NULL }
+struct vis_name vis_color_modes[] = {
+	{ "normal", COLOR_NORMAL, 0 },
+	{ "hue", COLOR_HUE, 0 },
+	{ "fade", COLOR_FADE, 0 },
+	{ "hue_fade", COLOR_HUE_FADE, 0 },
+	{ "alpha", COLOR_ALPHA, 0 },
+	{ NULL, 0, 0 }
 };
 
-const struct vis_name vis_depth_funcs[] = {
-	{ "always", GL_ALWAYS },
-	{ "never", GL_NEVER },
-	{ "greater", GL_GREATER },
-	{ "gequal", GL_GEQUAL },
-	{ "equal", GL_EQUAL },
-	{ "notequal", GL_NOTEQUAL },
-	{ "lequal", GL_LEQUAL },
-	{ "less", GL_LESS },
-	{ NULL }
+struct vis_name vis_depth_funcs[] = {
+	{ "always", GL_ALWAYS, 0 },
+	{ "never", GL_NEVER, 0 },
+	{ "greater", GL_GREATER, 0 },
+	{ "gequal", GL_GEQUAL, 0 },
+	{ "equal", GL_EQUAL, 0 },
+	{ "notequal", GL_NOTEQUAL, 0 },
+	{ "lequal", GL_LEQUAL, 0 },
+	{ "less", GL_LESS, 0 },
+	{ NULL, 0, 0 }
 };
 
-const struct vis_name vis_axis_names[] = {
-	{ "x", VECTOR_X_AXIS },
-	{ "y", VECTOR_Y_AXIS },
-	{ "z", VECTOR_Z_AXIS },
-	{ NULL }
+struct vis_name vis_axis_names[] = {
+	{ "x", VECTOR_X_AXIS, 0 },
+	{ "y", VECTOR_Y_AXIS, 0 },
+	{ "z", VECTOR_Z_AXIS, 0 },
+	{ NULL, 0, 0 }
 };
 
 // Values for :jump
-static const struct vis_name transforms[] = {
-	{ "visible", JUMP_VISIBLE },
-	{ "position", JUMP_POSITION },
-	{ "scale", JUMP_SCALE },
-	{ "rotation", JUMP_ROTATION },
-	{ "pre_rotation", JUMP_PRE_ROTATION },
-	{ NULL }
+static struct vis_name transforms[] = {
+	{ "visible", JUMP_VISIBLE, 0 },
+	{ "position", JUMP_POSITION, 0 },
+	{ "scale", JUMP_SCALE, 0 },
+	{ "rotation", JUMP_ROTATION, 0 },
+	{ "pre_rotation", JUMP_PRE_ROTATION, 0 },
+	{ NULL, 0, 0 }
 };
 
 // Returns a Symbol, or nil if the value isn't in the list.
@@ -62,7 +62,7 @@ VALUE vis_name_symbol(const struct vis_name *names, int value)
 {
 	for (; names->name; names++) {
 		if (names->value == value) {
-			return ID2SYM(rb_intern(names->name));
+			return ID2SYM(names->id);
 		}
 	}
 
@@ -75,7 +75,7 @@ static int name_value(const struct vis_name *names, VALUE symbol, const char *wh
 	VALUE list = rb_str_new_cstr("");
 
 	for (const struct vis_name *n = names; n->name; n++) {
-		if (RB_SYMBOL_P(symbol) && SYM2ID(symbol) == rb_intern(n->name)) {
+		if (RB_SYMBOL_P(symbol) && SYM2ID(symbol) == n->id) {
 			return n->value;
 		}
 		rb_str_catf(list, "%s:%s", n == names ? "" : ", ", n->name);
@@ -86,9 +86,12 @@ static int name_value(const struct vis_name *names, VALUE symbol, const char *wh
 
 // Changes /////////////////////////////////////////////////////////////////////
 
-// A change to a dataset, as the data of a queue item.  Each type of change only
-// uses some of these.
+static int dataset_id(VALUE dataset);
+
+// A change to a dataset.  A queue item has one or more of these, which are all
+// made before drawing the next frame.  Each type of change only uses some fields.
 struct dataset_change {
+	size_t size; // Including the points, and padding for the next change
 	int id;
 	void (*apply)(struct dataset *data, const struct dataset_change *change);
 
@@ -202,7 +205,7 @@ static void read_parent(struct dataset_change *c, VALUE value, const char *name)
 		return; // No parent is allowed for any dataset
 	}
 
-	c->option = NUM2INT(value);
+	c->option = dataset_id(value);
 	if (c->option == c->id || c->option <= 0) {
 		rb_raise(rb_eArgError, "Dataset %d can't be the parent of dataset %d", c->option, c->id);
 	}
@@ -533,53 +536,82 @@ static void apply_destroy(struct dataset *data, const struct dataset_change *c)
 }
 
 // A change without a read function has points for its value.
-static const struct change_type {
+static struct change_type {
 	const char *name;
 	void (*read)(struct dataset_change *change, VALUE value, const char *name);
 	void (*apply)(struct dataset *data, const struct dataset_change *change);
+	ID id; // See vis_init_changes
 } change_types[] = {
 	// The same as in FastGL.state
-	{ "points", NULL, apply_points },
-	{ "parent", read_parent, apply_parent },
-	{ "visible", read_visible, apply_visible },
-	{ "position", read_xyz, apply_position },
-	{ "scale", read_xyz, apply_scale },
-	{ "rotation", read_xyz, apply_rotation },
-	{ "pre_rotation", read_xyz, apply_pre_rotation },
-	{ "draw", read_draw, apply_draw },
-	{ "thickness", read_float, apply_thickness },
-	{ "stipple", read_boolean, apply_stipple },
-	{ "color", read_color, apply_color },
-	{ "depth", read_depth, apply_depth },
-	{ "clear_depth", read_boolean, apply_clear_depth },
-	{ "idle_speed", read_float, apply_idle_speed },
-	{ "subset", read_subset, apply_subset },
-	{ "offset", read_offset, apply_offset },
-	{ "vectors", read_vectors, apply_vectors },
-	{ "clip", read_clip, apply_clip },
+	{ "points", NULL, apply_points, 0 },
+	{ "parent", read_parent, apply_parent, 0 },
+	{ "visible", read_visible, apply_visible, 0 },
+	{ "position", read_xyz, apply_position, 0 },
+	{ "scale", read_xyz, apply_scale, 0 },
+	{ "rotation", read_xyz, apply_rotation, 0 },
+	{ "pre_rotation", read_xyz, apply_pre_rotation, 0 },
+	{ "draw", read_draw, apply_draw, 0 },
+	{ "thickness", read_float, apply_thickness, 0 },
+	{ "stipple", read_boolean, apply_stipple, 0 },
+	{ "color", read_color, apply_color, 0 },
+	{ "depth", read_depth, apply_depth, 0 },
+	{ "clear_depth", read_boolean, apply_clear_depth, 0 },
+	{ "idle_speed", read_float, apply_idle_speed, 0 },
+	{ "subset", read_subset, apply_subset, 0 },
+	{ "offset", read_offset, apply_offset, 0 },
+	{ "vectors", read_vectors, apply_vectors, 0 },
+	{ "clip", read_clip, apply_clip, 0 },
 
 	// Actions
-	{ "append", NULL, apply_append },
-	{ "append_shift", NULL, apply_append_shift },
-	{ "prepend", NULL, apply_prepend },
-	{ "prepend_shift", NULL, apply_prepend_shift },
-	{ "remove_first", read_count, apply_remove_first },
-	{ "remove_last", read_count, apply_remove_last },
-	{ "move", read_xyz, apply_move },
-	{ "resize", read_xyz, apply_resize },
-	{ "turn", read_xyz, apply_turn },
-	{ "jump", read_jump, apply_jump },
-	{ "home", read_true, apply_home },
-	{ "clear", read_true, apply_clear },
-	{ "reset", read_true, apply_reset },
-	{ "destroy", read_destroy, apply_destroy },
+	{ "append", NULL, apply_append, 0 },
+	{ "append_shift", NULL, apply_append_shift, 0 },
+	{ "prepend", NULL, apply_prepend, 0 },
+	{ "prepend_shift", NULL, apply_prepend_shift, 0 },
+	{ "remove_first", read_count, apply_remove_first, 0 },
+	{ "remove_last", read_count, apply_remove_last, 0 },
+	{ "move", read_xyz, apply_move, 0 },
+	{ "resize", read_xyz, apply_resize, 0 },
+	{ "turn", read_xyz, apply_turn, 0 },
+	{ "jump", read_jump, apply_jump, 0 },
+	{ "home", read_true, apply_home, 0 },
+	{ "clear", read_true, apply_clear, 0 },
+	{ "reset", read_true, apply_reset, 0 },
+	{ "destroy", read_destroy, apply_destroy, 0 },
 };
+
+// Looking up names takes longer than everything else here, so do it only once.
+static void init_names(struct vis_name *names)
+{
+	for (; names->name; names++) {
+		names->id = rb_intern(names->name);
+	}
+}
+
+static ID id_method;
+
+void vis_init_changes(void)
+{
+	init_names(vis_draw_modes);
+	init_names(vis_color_modes);
+	init_names(vis_depth_funcs);
+	init_names(vis_axis_names);
+	init_names(transforms);
+
+	for (size_t i = 0; i < ARRAY_SIZE(change_types); i++) {
+		change_types[i].id = rb_intern(change_types[i].name);
+	}
+
+	id_method = rb_intern("id");
+}
 
 static const struct change_type *find_change_type(VALUE key)
 {
-	for (size_t i = 0; i < ARRAY_SIZE(change_types); i++) {
-		if (RB_SYMBOL_P(key) && SYM2ID(key) == rb_intern(change_types[i].name)) {
-			return &change_types[i];
+	if (RB_SYMBOL_P(key)) {
+		ID id = SYM2ID(key);
+		for (size_t i = 0; i < ARRAY_SIZE(change_types); i++) {
+			if (change_types[i].id == id) {
+				return &change_types[i];
+			}
 		}
 	}
 
@@ -587,19 +619,50 @@ static const struct change_type *find_change_type(VALUE key)
 }
 
 // Runs in the window's thread.
-static void apply_change(const void *item_data)
+static void apply_changes(const void *item_data, size_t bytes)
 {
-	const struct dataset_change *change = item_data;
-	struct dataset *data = change->id == VIS_OVERLAY_ID ? &vis_state.overlay : vis_find_or_create_dataset(change->id);
+	const char *next = item_data;
+	const char *end = next + bytes;
+	struct dataset *data = NULL;
 
-	if (data) {
-		change->apply(data, change);
+	while (next < end) {
+		const struct dataset_change *change = (const struct dataset_change *)next;
+		next += change->size;
+
+		// Most changes are for the same dataset as the one before
+		if (!data || data->id != change->id) {
+			data = change->id == VIS_OVERLAY_ID ? &vis_state.overlay : vis_find_or_create_dataset(change->id);
+		}
+
+		if (data) {
+			change->apply(data, change);
+		}
+
+		if (change->apply == apply_destroy) {
+			data = NULL;
+		}
 	}
 }
 
+// Returns the ID from a number, or from an object with an id method.
+static int dataset_id(VALUE dataset)
+{
+	if (!RB_INTEGER_TYPE_P(dataset) && rb_respond_to(dataset, id_method)) {
+		dataset = rb_funcallv(dataset, id_method, 0, NULL);
+	}
+
+	int id = NUM2INT(dataset);
+
+	if (id == VIS_SCRATCH_ID) {
+		rb_raise(rb_eArgError, "Dataset %d is reserved", VIS_SCRATCH_ID);
+	}
+
+	return id;
+}
+
 struct update_args {
-	int id;
 	struct vis_queue_write *w;
+	int id;
 };
 
 static int append_change(VALUE key, VALUE value, VALUE data)
@@ -612,10 +675,11 @@ static int append_change(VALUE key, VALUE value, VALUE data)
 		value = cast_points(value, &num_points);
 	}
 
-	struct vis_item *item = push_new_item(args->w, sizeof(struct dataset_change) + num_points * sizeof(struct datapoint));
-	item->run = apply_change;
+	size_t size = sizeof(struct dataset_change) + num_points * sizeof(struct datapoint);
+	size = (size + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t);
 
-	struct dataset_change *change = (struct dataset_change *)item->data;
+	struct dataset_change *change = push_extend_item(args->w, size);
+	change->size = size;
 	change->id = args->id;
 	change->apply = type->apply;
 
@@ -629,36 +693,51 @@ static int append_change(VALUE key, VALUE value, VALUE data)
 	return ST_CONTINUE;
 }
 
-static void append_changes(struct vis_queue_write *w, VALUE data)
+static int append_dataset(VALUE dataset, VALUE changes, VALUE data)
 {
-	struct update_args args = { .id = NUM2INT(RARRAY_AREF(data, 0)), .w = w };
-	rb_hash_foreach(RARRAY_AREF(data, 1), append_change, (VALUE)&args);
+	struct update_args *args = (struct update_args *)data;
+
+	args->id = dataset_id(dataset);
+	Check_Type(changes, T_HASH);
+	rb_hash_foreach(changes, append_change, data);
+
+	return ST_CONTINUE;
+}
+
+static void append_datasets(struct vis_queue_write *w, VALUE datasets)
+{
+	struct update_args args = { .w = w };
+
+	push_new_item(w, 0)->run = apply_changes;
+	rb_hash_foreach(datasets, append_dataset, (VALUE)&args);
 }
 
 /*
  * call-seq:
- *   update_dataset(id, changes, timeout: nil) -> true or false
+ *   update_datasets(datasets, timeout: nil) -> true or false
  *
- * Sends a Hash of changes for a dataset to the window's thread, which creates
- * the dataset if it doesn't exist, and makes the changes in order, without
- * drawing between them.  See MB::Vis::Dataset#update for what they can be, and
+ * Sends changes for any number of datasets to the window's thread, which creates
+ * the datasets if they don't exist, and makes the changes in order, without
+ * drawing between them.  +datasets+ is a Hash from IDs (or MB::Vis::Datasets) to
+ * Hashes of changes.  See MB::Vis::Dataset#update for what those can be, and
  * .push for +:timeout+ and the return value.
  *
  * Raises an error without changing anything if there's a mistake in a change.
  */
-VALUE ruby_update_dataset(int argc, VALUE *argv, VALUE self)
+VALUE ruby_update_datasets(int argc, VALUE *argv, VALUE self)
 {
-	VALUE id, changes, options, timeout = Qundef;
+	VALUE datasets, options, timeout = Qundef;
 
-	rb_scan_args(argc, argv, "2:", &id, &changes, &options);
+	rb_scan_args(argc, argv, "1:", &datasets, &options);
 	if (!NIL_P(options)) {
-		rb_get_kwargs(options, (ID[]){ rb_intern("timeout") }, 0, 1, &timeout);
+		static ID timeout_id;
+		if (!timeout_id) {
+			timeout_id = rb_intern("timeout");
+		}
+		rb_get_kwargs(options, &timeout_id, 0, 1, &timeout);
 	}
 
-	if (NUM2INT(id) == VIS_SCRATCH_ID) {
-		rb_raise(rb_eArgError, "Dataset %d is reserved", VIS_SCRATCH_ID);
-	}
-	Check_Type(changes, T_HASH);
+	Check_Type(datasets, T_HASH);
 
-	return push_items(append_changes, rb_ary_new_from_args(2, id, changes), timeout == Qundef ? Qnil : timeout);
+	return push_items(append_datasets, datasets, timeout == Qundef ? Qnil : timeout);
 }

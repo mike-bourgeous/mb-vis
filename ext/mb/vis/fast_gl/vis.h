@@ -494,8 +494,9 @@ struct vis_state_request;
 struct vis_item {
 	struct vis_item *next;
 	struct vis_state_request *request; // If not NULL, copies the state instead of running a command
-	void (*run)(const void *data); // If not NULL, called with the data in the window's thread
+	void (*run)(const void *data, size_t bytes); // If not NULL, called with the data in the window's thread
 	size_t bytes; // Size of the data
+	size_t capacity; // Space for data
 	size_t num_points; // Number of struct datapoint in the data, or 0 if it's a line of text
 	char data[];
 };
@@ -518,8 +519,9 @@ struct vis_queue_write {
 	enum vis_queue_result result;
 };
 
-struct vis_item *vis_queue_alloc(size_t text_bytes, size_t num_points);
+struct vis_item *vis_queue_alloc(size_t bytes, size_t num_points);
 void vis_queue_append(struct vis_queue_write *w, struct vis_item *item);
+struct vis_item *vis_queue_resize(struct vis_queue_write *w, size_t capacity);
 void vis_queue_free(struct vis_item *first);
 void vis_queue_open(void);
 void vis_queue_close(void);
@@ -539,6 +541,7 @@ int set_deadline(struct timespec *deadline, VALUE timeout);
 void push_write(struct vis_queue_write *w, int keep_gvl);
 VALUE push_items(void (*append)(struct vis_queue_write *w, VALUE data), VALUE data, VALUE timeout);
 struct vis_item *push_new_item(struct vis_queue_write *w, size_t bytes);
+void *push_extend_item(struct vis_queue_write *w, size_t bytes);
 VALUE cast_points(VALUE points, size_t *count);
 void copy_points(struct datapoint *out, VALUE points, size_t count);
 VALUE ruby_push(int argc, VALUE *argv, VALUE self);
@@ -548,15 +551,18 @@ VALUE ruby_pending(VALUE self);
 struct vis_name {
 	const char *name; // NULL for the end of a list
 	int value;
+	ID id; // See vis_init_changes
 };
 
-extern const struct vis_name vis_draw_modes[];
-extern const struct vis_name vis_color_modes[];
-extern const struct vis_name vis_depth_funcs[];
-extern const struct vis_name vis_axis_names[];
+extern struct vis_name vis_draw_modes[];
+extern struct vis_name vis_color_modes[];
+extern struct vis_name vis_depth_funcs[];
+extern struct vis_name vis_axis_names[];
+
+void vis_init_changes(void);
 
 VALUE vis_name_symbol(const struct vis_name *names, int value);
-VALUE ruby_update_dataset(int argc, VALUE *argv, VALUE self);
+VALUE ruby_update_datasets(int argc, VALUE *argv, VALUE self);
 
 /* From util.c */
 float vis_clamp_angle(float angle, float *overage_out);

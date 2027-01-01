@@ -47,7 +47,7 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
 
   # Returns a dataset's state without what changes over time
   def settings(id = 1)
-    MB::Vis.dataset(id).state.except(:shown, :points)
+    MB::Vis.dataset(id).state&.except(:shown, :points)
   end
 
   describe '#update' do
@@ -273,6 +273,53 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
     it 'accepts views of other arrays' do
       dataset.points = points(1, 2, 3, 4)[(0..).step(2), true]
       expect(shown).to eq([1, 3])
+    end
+  end
+
+  describe 'MB::Vis.update' do
+    # Returns the X coordinates of each dataset's position
+    def positions(*ids)
+      ids.map { |id| settings(id)[:position][0] }
+    end
+
+    it 'changes several datasets, using datasets or IDs', :aggregate_failures do
+      expect(MB::Vis.update(dataset => { position: [1, 0, 0], thickness: 9 }, 2 => { position: [2, 0, 0] })).to be(true)
+      expect(positions(1, 2)).to eq([1, 2])
+      expect(settings[:thickness]).to eq(9)
+    end
+
+    it 'can mix points of different sizes with other changes' do
+      changes = (1..50).to_h { |i| [i, { position: [i, 0, 0], points: points(*1..i), turn: [0, i, 0] }] }
+      MB::Vis.update(**changes)
+
+      (1..50).each do |i|
+        expect(MB::Vis.dataset(i).state).to include(position: [i, 0, 0], points: points(*1..i), rotation: [0, i, 0])
+      end
+    end
+
+    it 'can use a dataset again after destroying it', :aggregate_failures do
+      dataset.update(thickness: 9)
+      MB::Vis.update(1 => { destroy: true, position: [4, 0, 0] }, 2 => { parent: dataset })
+      expect(settings).to include(position: [4, 0, 0], thickness: 3)
+      expect(settings(2)[:parent]).to eq(1)
+    end
+
+    it "doesn't change any dataset if there's an error" do
+      MB::Vis.update(1 => { clear: true }, 2 => { clear: true })
+      expect { MB::Vis.update(1 => { position: [1, 1, 1] }, 2 => { draw: :line }) }.to raise_error(ArgumentError)
+        .and(not_change { [settings, settings(2)] })
+    end
+
+    it 'does nothing without any changes', :aggregate_failures do
+      expect(MB::Vis.update).to be(true)
+      expect(MB::Vis.update(7 => {})).to be(true)
+      expect(settings(7)).to be_nil
+    end
+
+    it 'raises an error for the wrong types', :aggregate_failures do
+      expect { MB::Vis.update(1 => [1, 2]) }.to raise_error(TypeError)
+      expect { MB::Vis.update('1' => { clear: true }) }.to raise_error(TypeError)
+      expect { MB::Vis.update(-1 => { clear: true }) }.to raise_error(ArgumentError, /reserved/)
     end
   end
 

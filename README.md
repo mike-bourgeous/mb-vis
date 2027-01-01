@@ -39,7 +39,12 @@ sleep 5
 MB::Vis::GL.stop
 ```
 
-See `lib/mb/vis/dataset.rb` for everything that can be changed.
+See `lib/mb/vis/dataset.rb` for everything that can be changed.  To change
+several datasets in the same frame, which is also faster, use `update`:
+
+```ruby
+MB::Vis.update(1 => { position: [0, 1, 0] }, 2 => { visible: 0.5 })
+```
 
 Labels, grids, axes, and the camera don't have methods yet.  Use commands for
 those, which are sent in order with other changes:

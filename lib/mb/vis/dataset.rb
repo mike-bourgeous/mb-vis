@@ -72,9 +72,10 @@ module MB
       # :timeout - See FastGL.push.
       #
       # Returns true, or false if the window was too busy and :timeout was given.
+      #
+      # To change several datasets in the same frame, use MB::Vis.update.
       def update(timeout: nil, **changes)
-        changes[:parent] = changes[:parent].id if changes[:parent].is_a?(Dataset)
-        FastGL.update_dataset(id, changes, timeout: timeout)
+        FastGL.update_datasets({ id => changes }, timeout: timeout)
       end
 
       # Replaces all points.  See #update.
