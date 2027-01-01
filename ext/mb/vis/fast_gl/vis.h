@@ -380,6 +380,7 @@ void vis_debug_axes(DEBUG_UNUSED struct axes *a, int forced);
 /* From camera.c */
 void vis_init_camera(struct camera *camera);
 void vis_reset_camera(struct camera *camera);
+void vis_restore_camera(struct camera *camera);
 void vis_set_camera_fov(struct camera *camera, float fov);
 void vis_set_camera_pos(struct camera *camera, float xtrans, float ytrans, float ztrans);
 void vis_set_camera_rot(struct camera *camera, float xrot, float yrot, float zrot);

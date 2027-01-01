@@ -107,7 +107,7 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			break;
 
 		case XK_Home:
-			vis_state.camera.input = vis_state.camera.orig;
+			vis_restore_camera(&vis_state.camera);
 			break;
 
 		case XK_End:

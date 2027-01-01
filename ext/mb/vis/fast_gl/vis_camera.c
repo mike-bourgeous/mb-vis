@@ -56,15 +56,25 @@ void vis_reset_camera(struct camera *camera)
 
 	camera->orig = camera->input;
 
-	// Rotational velocity needs to be zero for the reset to work
+	vis_restore_camera(camera);
+}
+
+// Undoes changes made by the user, returning to the state set by the last
+// camera command.
+void vis_restore_camera(struct camera *camera)
+{
+	camera->input = camera->orig;
+
+	// Smoothed rotational velocity has to change immediately, or it would
+	// keep rotating the camera away from the restored rotation
 	for(size_t i = 0; i < CAM_BUF_SIZE; i++) {
-		camera->buffer[i].xrv = 0;
-		camera->buffer[i].yrv = 0;
-		camera->buffer[i].zrv = 0;
+		camera->buffer[i].xrv = camera->input.xrv;
+		camera->buffer[i].yrv = camera->input.yrv;
+		camera->buffer[i].zrv = camera->input.zrv;
 	}
-	camera->sum.xrv = 0;
-	camera->sum.yrv = 0;
-	camera->sum.zrv = 0;
+	camera->sum.xrv = camera->input.xrv * CAM_BUF_SIZE;
+	camera->sum.yrv = camera->input.yrv * CAM_BUF_SIZE;
+	camera->sum.zrv = camera->input.zrv * CAM_BUF_SIZE;
 }
 
 // If preserve_scale is zero, then the zoom will change to make the plane at
