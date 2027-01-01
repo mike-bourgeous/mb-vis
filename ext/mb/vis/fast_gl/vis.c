@@ -92,6 +92,8 @@ void vis_cleanup(void)
 	nl_fifo_destroy(vis_state.datasets);
 	vis_state.datasets = NULL;
 
+	vis_cleanup_points();
+
 	DEBUG_OUT("Deleting fonts\n");
 	delete_glyphset(vis_state.label_font);
 	delete_glyphset(vis_state.mono_font);

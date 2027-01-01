@@ -431,6 +431,7 @@ static void clear_dataset_unlocked(struct dataset *data)
 		nl_fifo_clear_cb(data->labels, destroy_label_cb, NULL);
 	}
 	data->num_valid_points = 0;
+	data->points_changed = 1;
 	data->has_grid = 0;
 	data->has_axes = 0;
 	data->current_grid = NULL;
@@ -495,6 +496,7 @@ void vis_cleanup_dataset(struct dataset *data)
 	int ret;
 
 	vis_reset_dataset(data);
+	vis_free_draw_list(data);
 
 	DSET_LOCK_WRITE(data);
 
@@ -674,6 +676,8 @@ void vis_copy_dataset(struct dataset *src, struct dataset *dest)
 {
 	DSET_LOCK_READ_WRITE(src, dest);
 
+	dest->points_changed = 1;
+
 	size_t new_count = MAX_NUM(src->num_points, dest->num_points);
 
 	if (realloc_dataset(dest, new_count)) {
@@ -723,6 +727,7 @@ static void vis_push_points_unlocked(struct dataset *src, struct dataset *dest)
 	dest->points = src->points;
 	dest->num_points = src->num_points;
 	dest->num_valid_points = src->num_valid_points;
+	dest->points_changed = 1;
 	dest->has_grid = src->has_grid;
 	dest->has_axes = src->has_axes;
 	dest->current_grid = NULL;
@@ -1214,6 +1219,7 @@ static int append_dataset_unlocked(struct dataset *src, struct dataset *dest)
 	memcpy(dest->points + dest->num_valid_points, src->points, sizeof(struct point) * src->num_valid_points);
 
 	dest->num_valid_points += src->num_valid_points;
+	dest->points_changed = 1;
 
 	return 0;
 }
@@ -1229,12 +1235,15 @@ static int prepend_dataset_unlocked(struct dataset *src, struct dataset *dest)
 	memcpy(dest->points, src->points, sizeof(struct point) * src->num_valid_points);
 
 	dest->num_valid_points += src->num_valid_points;
+	dest->points_changed = 1;
 
 	return 0;
 }
 
 static void remove_from_start_unlocked(struct dataset *dest, size_t count)
 {
+	dest->points_changed = 1;
+
 	if (count >= dest->num_valid_points) {
 		// Everything would be removed; skip the memmove
 		dest->num_valid_points = 0;
@@ -1248,6 +1257,8 @@ static void remove_from_start_unlocked(struct dataset *dest, size_t count)
 
 static void remove_from_end_unlocked(struct dataset *dest, size_t count)
 {
+	dest->points_changed = 1;
+
 	if (count >= dest->num_valid_points) {
 		dest->num_valid_points = 0;
 		return;
@@ -1449,350 +1460,6 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 		fprintf(stderr, "\e[0m");
 
 		data->debug_next = 0;
-	}
-}
-
-static void draw_idle_animation(struct dataset *data, float base_alpha)
-{
-	float adjusted_frame = data->idle_speed * vis_state.frame * 60.0 / (gl_win.refresh > 0 ? gl_win.refresh : 60.0) + 45.0 * abs(data->id);
-
-	// Subset start and end, *inclusive*
-	ssize_t start_point = 0;
-	ssize_t end_point = 360;
-
-	if (data->subset_start >= 0) {
-		start_point = MIN_NUM(data->subset_start, 360);
-	}
-
-	if (data->subset_length >= 0) {
-		end_point = MIN_NUM((ssize_t)360, start_point + data->subset_length);
-	}
-
-	for(int i = start_point; i <= end_point; i++) {
-		float offi = wrap_float((adjusted_frame / 5.0 + i), 360.0);
-		float r = (cosf(adjusted_frame + offi * 11 * M_PI / 180) * 0.1 + 0.8) * CLAMP(0, 1, fabs(120 - offi) / 120.0);
-		float g = (cosf(adjusted_frame * -0.7 + offi * 7 * M_PI / 180 + 1) * 0.07 + 0.9) * CLAMP(0, 1, fabs(240 - offi) / 120.0);
-		float b = (sinf(adjusted_frame * 0.3 + offi * 13 * M_PI / 180) * 0.09 + 0.85) * CLAMP(0, 1, fabs(360 - offi) / 120.0);
-
-		htColor(r, g, b, 0.7 * base_alpha * data->s_visible);
-		glVertex3f(
-				0.7 * random_float(0.999, 1.001) * cosf(i * M_PI / 180.0) * (0.7 + 0.5 * cosf((-offi * 2 + fmod(adjusted_frame * 3, 360)) * M_PI / 180.0)),
-				0.7 * random_float(0.999, 1.001) * sinf(i * M_PI / 180.0) * (0.7 + 0.5 * sinf((-offi * 3 + fmod(adjusted_frame * 2, 360)) * M_PI / 180.0)),
-				0.2 + 0.2 * cosf((offi + fmod(adjusted_frame, 360)) * M_PI / 36.0)
-			  );
-	}
-}
-
-// Enables depth testing and switches the function and mask based on the
-// dataset's configured depth function and visibility level.
-static void set_depth_mode(struct dataset *data)
-{
-	glEnable(GL_DEPTH_TEST);
-
-	// Poorly compensate for alpha trickery and lack of depth sorting when fading out
-	if (data->visible > 0 || data->s_visible > 0.03) {
-		glDepthFunc(data->depth_func);
-		glDepthMask(GL_TRUE);
-	} else {
-		glDepthFunc(GL_ALWAYS);
-		glDepthMask(GL_FALSE);
-	}
-}
-
-// Switches the active drawing mode (unless mode is DRAW_CURRENT), restores
-// default blend, depth, and line/point size settings, and calls glBegin().
-// Calls glEnd() first if gl_end is nonzero.  Pass negative for thickness (e.g.
-// used from a breakpoint) to use the dataset's default thickness.
-static void set_draw_mode(struct dataset *data, enum draw_mode mode, float thickness, int gl_end)
-{
-	if (gl_end) {
-		glEnd();
-	}
-
-	switch(mode) {
-		case DRAW_DEFAULT:
-			if (data->default_mode <= DRAW_DEFAULT) {
-				vis_state.active_mode = vis_state.default_mode;
-			} else {
-				vis_state.active_mode = data->default_mode;
-			}
-			break;
-
-		case DRAW_CURRENT:
-			break;
-
-		default:
-			vis_state.active_mode = mode;
-			break;
-	}
-
-	set_depth_mode(data);
-
-	if (data->color_mode & COLOR_ALPHA) {
-		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-	} else {
-		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE);
-	}
-
-	int psize, lsize;
-	if (thickness >= 0.0) {
-		// Thickness from a breakpoint
-		psize = thickness + 2;
-		lsize = thickness;
-	} else {
-		// Thickness from the dataset
-		psize = data->thickness + 2;
-		lsize = data->thickness;
-	}
-
-	glPointSize(MAX(0.1, psize));
-	glLineWidth(MAX(0.1, lsize));
-
-	glEnable(GL_ALPHA_TEST);
-	glAlphaFunc(GL_GEQUAL, 1.0 / 256.0);
-
-	glBegin(vis_state.active_mode);
-}
-
-// Returns a hue from 0.0 to 1.0 for COLOR_HUE color mode
-// Copied from fft_experiment/lib/plot/glhtui.rb in freq_hue()
-static float hue_value(size_t index, size_t length)
-{
-	float hz_per_bin = 24000.0 / length;
-	float hz = MAX_NUM(1, index * hz_per_bin);
-	float octave = log2f(hz) - 4; // Octave 0 starts at 16Hz
-	float hue = octave / 13.0;
-
-	return CLAMP(0.0, 1.0, hue);
-}
-
-// Multiplies the base color by a hue derived from the given dataset or subset index and length.
-// For COLOR_HUE.
-static void apply_hue_color(size_t index, size_t length, float *r_base, float *g_base, float *b_base)
-{
-	float r = 1, g = 1, b = 1;
-	float hue = hue_value(length - index, length);
-	hsv_to_rgb(hue, 0.9, 0.9, &r, &g, &b);
-
-	*r_base *= r;
-	*g_base *= g;
-	*b_base *= b;
-}
-
-// Multiplies the base alpha by a fading value from 0 to 1 (index/length).
-static void apply_fade(size_t index, size_t length, float *a_base)
-{
-	float mult = (float)index/(float)(length - 1);
-	*a_base *= mult * mult;
-}
-
-// FIXME: Accumulate vectors and draw them at the very end so they work with all drawing modes
-// TODO: Draw vectors on the idle/loading animation
-static void draw_vector(struct dataset *data, struct point *point, float xoff, float yoff, float zoff)
-{
-	glEnd();
-
-	if(data->vector_thickness >= 1.0) {
-		glLineWidth(data->vector_thickness);
-	}
-
-	glBegin(GL_LINES);
-
-	float x = point->p.x + xoff;
-	float y = point->p.y + yoff;
-	float z = point->p.z + zoff;
-
-	glVertex3f(x, y, z);
-
-	switch(data->vector_axis) {
-		case VECTOR_X_AXIS:
-			glVertex3f(x, 0, 0);
-			break;
-
-		case VECTOR_Y_AXIS:
-			glVertex3f(0, y, 0);
-			break;
-
-		case VECTOR_Z_AXIS:
-			glVertex3f(0, 0, z);
-			break;
-	}
-
-	// No way to go back and restore prior state for e.g. TRIANGLE_STRIP or QUADS
-	set_draw_mode(data, DRAW_CURRENT, -1, 1);
-
-	glVertex3f(x, y, z);
-}
-
-static void draw_points(struct dataset *data, float base_alpha)
-{
-	float xoff = 0, yoff = 0, zoff = 0;
-	int off_incr = 0;
-
-	float r, g, b, a;
-
-	ssize_t i;
-
-	// Subset start and end, *inclusive*
-	ssize_t start_point = 0;
-	ssize_t end_point = data->num_valid_points - 1;
-
-	// TODO: use a separate flag for enabling subsets to allow indefinite
-	// subsets (-1 length) that start before 0
-	if (vis_dataset_subset_enabled_unlocked(data)) {
-		DEBUG_OUT("Using subset drawing\n");
-		start_point = MIN_NUM(data->subset_start, (ssize_t)data->num_valid_points - 1);
-
-		if (data->subset_length >= 0) {
-			end_point = MIN_NUM((ssize_t)data->num_valid_points - 1, start_point + data->subset_length - 1);
-		}
-	}
-
-	size_t length = end_point - start_point + 1;
-	size_t subset_index = 0;
-
-	// Handle negative starting points by pre-computing offsets to shift
-	// everything as if there were blank points before 0
-	// TODO: for drawing audio waveforms, it might make more sense to
-	// repeat the first point or allow specifying a default.
-	if (start_point < 0) {
-		subset_index = -start_point;
-		start_point = 0;
-
-		if ((ssize_t)subset_index >= data->off_incr) {
-			int count = subset_index / data->off_incr;
-			int remainder = subset_index - count * data->off_incr;
-
-			xoff += data->xoff * count;
-			yoff += data->yoff * count;
-			zoff += data->zoff * count;
-			off_incr = remainder;
-		} else {
-			off_incr = subset_index;
-		}
-	}
-
-	DEBUG_OUT("Drawing starts at %zd, drawing ends at %zd\n", start_point, end_point);
-
-	// Make sure we don't try to draw when there is a subset but no valid points
-	// TODO: see if this check can be baked in somewhere else.
-	if (start_point < 0 || end_point < 0 || end_point < start_point) {
-		if ((start_point <= 0 && end_point < 0) || end_point < start_point) {
-			DEBUG_OUT("Nothing to draw.\n");
-		} else {
-			ERROR_OUT("BUG: start point or end point is negative: start_point=%zd end_point=%zd\n", start_point, end_point);
-		}
-
-		return;
-	}
-
-	// track number of points drawn since break, so that drawing mode isn't
-	// set twice if a disconnected data point comes right after a break
-	// point
-	size_t points_drawn = 0;
-
-	for(i = start_point; i <= end_point; i++) {
-		struct point *point = &data->points[i];
-		DEBUG_OUT("Drawing point of type %d at index %zu\n", point->point_type, i);
-
-		switch(point->point_type) {
-			case POINT_BREAK:
-				DEBUG_OUT("Drawing a data breakpoint with mode %d and thickness %f\n",
-						point->b.mode, point->b.thickness);
-
-				points_drawn = 0;
-				off_incr = 0;
-				xoff = 0;
-				yoff = 0;
-				zoff = 0;
-
-				set_draw_mode(data, point->b.mode, point->b.thickness, 1);
-
-				break;
-
-			case POINT_DATA:
-				DEBUG_OUT("Drawing a data point\n");
-
-				if(point->p.disconnect && i > 0 && points_drawn > 0) {
-					set_draw_mode(data, DRAW_CURRENT, -1, 1);
-				}
-
-				r = point->p.r;
-				g = point->p.g;
-				b = point->p.b;
-				a = point->p.a;
-				if (data->color_mode & COLOR_HUE) {
-					apply_hue_color(subset_index, length, &r, &g, &b);
-				}
-				if (data->color_mode & COLOR_FADE) {
-					apply_fade(subset_index, length, &a);
-				}
-				htColor(r, g, b, a * base_alpha * data->s_visible);
-
-				glVertex3f(point->p.x + xoff, point->p.y + yoff, point->p.z + zoff);
-
-				if (data->vector_interval > 0 && data->vector_offset >= 0 &&
-						subset_index >= (size_t)data->vector_offset &&
-						(subset_index - data->vector_offset) % data->vector_interval == 0) {
-					draw_vector(data, point, xoff, yoff, zoff);
-				}
-
-				off_incr++;
-				if (off_incr >= data->off_incr) {
-					xoff += data->xoff;
-					yoff += data->yoff;
-					zoff += data->zoff;
-					off_incr = 0;
-				}
-
-				subset_index++;
-
-				points_drawn++;
-
-				break;
-
-			case POINT_GRID:
-				points_drawn = 0;
-				off_incr = 0;
-				xoff = 0;
-				yoff = 0;
-				zoff = 0;
-
-				glEnd();
-				if(vis_state.grid.mode != GRID_NONE) {
-					DEBUG_OUT("Drawing grid %p at index %zu\n", &point->g, i);
-
-					// Grids have to be drawn *after* data for hidden lines and z-test to work.
-					if (data->current_grid) {
-						vis_draw_grid_and_axes(data, data->current_grid, NULL, base_alpha);
-					}
-
-					data->current_grid = &point->g;
-				}
-				set_draw_mode(data, DRAW_CURRENT, -1, 0);
-				break;
-
-			case POINT_AXES:
-				points_drawn = 0;
-				off_incr = 0;
-				xoff = 0;
-				yoff = 0;
-				zoff = 0;
-
-				glEnd();
-				if(vis_state.axes.mode != AXES_NONE) {
-					DEBUG_OUT("Drawing axes %p at index %zu\n", &point->a, i);
-
-					// Axes have to be drawn *after* data for hidden lines and z-test to work.
-					if (data->current_axes) {
-						vis_draw_grid_and_axes(data, NULL, data->current_axes, base_alpha);
-					}
-
-					data->current_axes = &point->a;
-				}
-				set_draw_mode(data, DRAW_CURRENT, -1, 0);
-				break;
-		}
 	}
 }
 
@@ -2242,15 +1909,13 @@ void vis_draw_dataset(struct dataset *data, float base_alpha)
 		glLineStipple((int)ceilf(data->thickness), 0xf0f0);
 	}
 
-	set_draw_mode(data, DRAW_DEFAULT, -1, 0);
 	if(data->points == NULL) {
 		/* Draw loading state if there is no data */
-		draw_idle_animation(data, base_alpha);
+		vis_draw_idle_animation(data, base_alpha);
 	} else {
 		/* Draw data */
-		draw_points(data, base_alpha);
+		vis_draw_points(data, base_alpha);
 	}
-	glEnd();
 
 	glDisable(GL_LINE_STIPPLE);
 
@@ -2295,7 +1960,7 @@ void vis_draw_dataset(struct dataset *data, float base_alpha)
 	if (data->clip.clip_labels) {
 		vis_enable_clipping(data);
 	}
-	set_depth_mode(data);
+	vis_set_depth_mode(data);
 	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	glDepthFunc(GL_ALWAYS);
 	struct label *l;

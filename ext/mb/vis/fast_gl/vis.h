@@ -263,6 +263,9 @@ struct dataset {
 	size_t num_valid_points;   // Number of actual points in array (<= num_points)
 	struct nl_fifo *labels;    // List of labels
 
+	int points_changed;        // Whether points changed since the draw list was made
+	struct draw_list *draw_list; // See vis_points.c; NULL until first drawn
+
 	struct grid grid;          // Base grid and axes
 	struct axes axes;
 	struct grid *current_grid; // Active extra grid/axes from points
@@ -330,7 +333,6 @@ struct visualization_state {
 	uint64_t frame; // 2**31 frames@120Hz is 207 days; might want to run longer than that some day
 	uint64_t draw_frame; // frame is for update calls; draw_frame is for draw calls
 	enum draw_mode default_mode;
-	enum draw_mode active_mode; // TODO: move this into vis_draw_dataset somehow?
 	struct grid grid;
 	struct axes axes;
 
@@ -455,6 +457,13 @@ void vis_draw_label(struct dataset *data, struct label *l, float base_alpha);
 void vis_draw_dataset(struct dataset *data, float base_alpha);
 void vis_update_dataset(struct dataset *d);
 void vis_update_datasets(void);
+
+/* From vis_points.c */
+void vis_set_depth_mode(struct dataset *data);
+void vis_draw_points(struct dataset *data, float base_alpha);
+void vis_draw_idle_animation(struct dataset *data, float base_alpha);
+void vis_free_draw_list(struct dataset *data);
+void vis_cleanup_points(void);
 
 /* From vis_event.c */
 void vis_process_event(const struct input_event *event);
