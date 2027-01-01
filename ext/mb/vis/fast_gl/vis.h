@@ -507,9 +507,11 @@ void vis_answer_state_request(struct vis_state_request *request);
 void vis_cancel_state_request(struct vis_state_request *request);
 VALUE ruby_state(int argc, VALUE *argv, VALUE self);
 
-/* From fast_gl.c */
+/* From vis_push.c */
 int set_deadline(struct timespec *deadline, VALUE timeout);
 void push_write(struct vis_queue_write *w, int keep_gvl);
+VALUE ruby_push(int argc, VALUE *argv, VALUE self);
+VALUE ruby_pending(VALUE self);
 
 /* From util.c */
 float vis_clamp_angle(float angle, float *overage_out);
