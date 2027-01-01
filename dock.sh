@@ -10,6 +10,8 @@
 #                        --ro ~/devel/glhtui:/glhtui
 #   --mount HOST:CONTAINER
 #                        mount a host folder read-write (repeatable)
+#                        (folders to always mount go in ~/.mb-vis-mounts; see
+#                        LOCAL_MOUNTS below)
 #   --x11                let the container open windows on this X display.  Any
 #                        X client can read the keyboard and control other
 #                        windows, so this is off unless asked for.
@@ -57,13 +59,18 @@ SHARED_DIRS="memory:projects/-mb-vis/memory skills:skills plans:plans rules:rule
 # shared, like LOCAL_CLAUDE: mounted at /gh, which is GH_CONFIG_DIR in the
 # container.
 LOCAL_GH="${LOCAL_GH:-$HOME/.mb-vis-gh}"
+# Folders to mount every time, per machine and never shared.  Each line has a
+# host folder, its path in the container, and ro or rw, without spaces in the
+# paths.  --ro and --mount replace a line with the same path in the container.
+#   ~/devel/mb-util   /mb-util   ro
+LOCAL_MOUNTS="${LOCAL_MOUNTS:-$HOME/.mb-vis-mounts}"
 # X11 login cookie for --x11, rewritten each time this script runs because it
 # changes with every desktop login.  Mounted at /x11.
 LOCAL_X11="${LOCAL_X11:-$HOME/.mb-vis-x11}"
 
 usage()
 {
-	sed -n '4,19p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '4,21p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 build=0
@@ -169,6 +176,52 @@ if [[ $x11 = 1 ]]; then
 	fi
 fi
 
+# Prints HOST:CONTAINER:MODE for each line of $LOCAL_MOUNTS that isn't replaced
+# by a command line option.
+listed_mounts()
+{
+	local host ctr mode rest spec number=0
+	[[ -f "$LOCAL_MOUNTS" ]] || return 0
+	while read -r host ctr mode rest || [[ -n "$host" ]]; do
+		number=$((number + 1))
+		[[ -z "$host" || "$host" = \#* ]] && continue
+		if [[ "$host" != [/~]* || "$ctr" != /* || ( "$mode" != ro && "$mode" != rw ) || ( -n "$rest" && "$rest" != \#* ) ]]; then
+			echo "$LOCAL_MOUNTS line $number should be: HOST_FOLDER CONTAINER_PATH ro|rw" >&2
+			return 1
+		fi
+		for spec in ${extra_mounts[@]+"${extra_mounts[@]}"}; do
+			spec="${spec#*:}"
+			[[ "${spec%%:*}" = "$ctr" ]] && continue 2
+		done
+		echo "${host/#\~/$HOME}:$ctr:$mode"
+	done < "$LOCAL_MOUNTS"
+}
+
+# Checks the folders to mount before anything is built or removed.  A missing
+# one would be created empty, and a disk that isn't mounted looks empty.
+if [[ $build = 1 || $recreate = 1 ]] || ! exists -a; then
+	all_mounts=(${extra_mounts[@]+"${extra_mounts[@]}"})
+	listed="$(listed_mounts)" || exit 1
+	while IFS= read -r spec; do
+		[[ -n "$spec" ]] && all_mounts+=("$spec")
+	done <<< "$listed"
+
+	for spec in ${all_mounts[@]+"${all_mounts[@]}"}; do
+		src="${spec%%:*}"
+		if [[ ! -d "$src" ]]; then
+			echo "$src is not a directory (is the disk mounted?).  Nothing was changed."
+			exit 1
+		fi
+		if [[ -z "$(ls -A "$src")" ]]; then
+			if [[ "$spec" = *:ro ]]; then
+				echo "$src is empty (is the disk mounted?).  Nothing was changed."
+				exit 1
+			fi
+			echo "Note: $src is empty."
+		fi
+	done
+fi
+
 # Claude Code names a project's folder after its path, which was /app.  Checked
 # before the old container is removed, because that one still works.
 if { [[ $build = 1 || $recreate = 1 ]] || ! exists -a; } && compgen -G "$LOCAL_CLAUDE/projects/-app/*.jsonl" > /dev/null; then
@@ -246,14 +299,8 @@ else
 		mkdir -p "$src" "$LOCAL_CLAUDE/$dst"
 		mounts+=(-v "$src":"/claude/$dst")
 	done
-	# --ro/--mount folders: a missing host folder stops here (an unmounted
-	# disk would otherwise mount as an empty directory)
-	for spec in ${extra_mounts[@]+"${extra_mounts[@]}"}; do
-		src="${spec%%:*}"
-		if [[ ! -d "$src" ]]; then
-			echo "$src is not a directory (is the disk mounted?)"
-			exit 1
-		fi
+	for spec in ${all_mounts[@]+"${all_mounts[@]}"}; do
+		echo "Mounting $spec"
 		mounts+=(-v "$spec")
 	done
 
