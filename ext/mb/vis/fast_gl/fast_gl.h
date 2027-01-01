@@ -14,6 +14,7 @@
 #define GLX_GLXEXT_PROTOTYPES
 #endif
 
+#define GL_GLEXT_PROTOTYPES
 #include <GL/gl.h>
 #include <GL/glu.h>
 #include <GL/glext.h>
@@ -127,6 +128,17 @@ extern gl_window gl_win;
 void window_resized(int x, int y, unsigned int width, unsigned int height);
 void set_fullscreen(int fullscreen);
 int check_gl_errors(const char *msg);
+void enable_resizing(void);
+void disable_resizing(void);
+
+// From record.c
+int recording_active(void);
+void start_recording(const char *name);
+void end_recording(void);
+void finish_recording(void);
+void save_next_png(void);
+void toggle_png_frames(void);
+void capture_frame(void);
 
 // From event.c
 // Information about mouse drags

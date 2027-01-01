@@ -32,8 +32,21 @@ static void key_pressed(KeySym key, int alt)
 			}
 			break;
 
-		// TODO: F1/F2 started and stopped recording, and F10/F11 saved
-		// PNGs, in glhtui
+		case XK_F1:
+			start_recording("/tmp/mb-vis.bgra.data");
+			break;
+
+		case XK_F2:
+			end_recording();
+			break;
+
+		case XK_F10:
+			save_next_png();
+			break;
+
+		case XK_F11:
+			toggle_png_frames();
+			break;
 	}
 }
 

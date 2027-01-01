@@ -272,7 +272,23 @@ static void kill_window(void)
 	memset(&gl_win, 0, sizeof(gl_window));
 }
 
-static void enable_resizing(void)
+// Keeps the window at its current size, e.g. while recording.
+void disable_resizing(void)
+{
+	gl_win.resizing_disabled = 1;
+
+	XSizeHints hints = {
+		.flags = PMinSize | PMaxSize,
+		.min_width = gl_win.width,
+		.min_height = gl_win.height,
+		.max_width = gl_win.width,
+		.max_height = gl_win.height,
+	};
+
+	XSetWMNormalHints(gl_win.dpy, gl_win.win, &hints);
+}
+
+void enable_resizing(void)
 {
 	gl_win.resizing_disabled = 0;
 
@@ -682,6 +698,7 @@ static VALUE ruby_vis_draw(__attribute__((__unused__)) VALUE self)
 
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	vis_draw();
+	capture_frame();
 
 	return Qnil;
 }
@@ -692,6 +709,7 @@ static VALUE ruby_vis_draw(__attribute__((__unused__)) VALUE self)
 static VALUE ruby_vis_cleanup(__attribute__((__unused__)) VALUE self)
 {
 	if (vis_state.datasets) {
+		finish_recording();
 		vis_cleanup();
 	}
 

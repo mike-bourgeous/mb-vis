@@ -1136,12 +1136,26 @@ void vis_fifo_read_loop(void)
 			} else if(!strcmp(line, "HOME\n")) {
 				vis_reset_camera(&vis_state.camera);
 			} else if(!nl_strstart(line, "RECORD ")) {
-				// TODO: port recording and screenshots from glhtui
-				ERROR_OUT("Recording is not supported yet\n");
+				// Start recording to the given file or fifo under /tmp/
+				char *filename = line + 7;
+				if (nl_strstart(filename, "/tmp/")) {
+					ERROR_OUT("Recording filename must start with /tmp/\n");
+				} else if (strstr(filename, "..")) {
+					ERROR_OUT("Recording filename must not contain '..'\n");
+				} else {
+					if (!nl_strend(filename, "\n")) {
+						// Remove the trailing newline
+						filename[strlen(filename) - 1] = 0;
+					}
+					INFO_OUT("Recording to '%s'\n", filename);
+					start_recording(filename);
+				}
 			} else if(!strcmp(line, "END_RECORDING\n")) {
-				ERROR_OUT("Recording is not supported yet\n");
+				INFO_OUT("Stopping recording.\n");
+				end_recording();
 			} else if(!strcmp(line, "PNG\n")) {
-				ERROR_OUT("Saving PNG images is not supported yet\n");
+				INFO_OUT("Saving one PNG image.\n");
+				save_next_png();
 			} else if(!nl_strstart(line, "DATASET ")) {
 				vis_dataset_command(line + 8);
 			} else if(!strcmp(line, "DEBUG\n")) {
