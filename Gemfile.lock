@@ -9,7 +9,7 @@ PATH
   specs:
     mb-vis (0.0.1.usegit)
       mb-util (>= 0.1.29.usegit)
-      numo-narray-alt (~> 0.10.5)
+      numo-narray-alt (>= 0.10.5, < 0.13)
 
 GEM
   remote: https://rubygems.org/
@@ -24,7 +24,7 @@ GEM
     language_server-protocol (3.17.0.6)
     lint_roller (1.1.0)
     method_source (1.1.0)
-    numo-narray-alt (0.10.9)
+    numo-narray-alt (0.12.1)
     parallel (2.3.1)
     parser (3.3.14.0)
       ast (~> 2.4.1)
@@ -118,7 +118,7 @@ CHECKSUMS
   mb-util (0.1.29.usegit)
   mb-vis (0.0.1.usegit)
   method_source (1.1.0) sha256=181301c9c45b731b4769bc81e8860e72f9161ad7d66dd99103c9ab84f560f5c5
-  numo-narray-alt (0.10.9) sha256=0988d6f1ea158bf1b4759d53e6108fdd2612cb94578f27bffb1bfdf6d1b4d699
+  numo-narray-alt (0.12.1) sha256=1b22591280b6ea9f24744855755c88dce472d4f66edcbea70417319fe178e508
   parallel (2.3.1) sha256=3cec4d2f5dadff562e50599f1f36cab8742e14c346bfc6404fbf645369532bca
   parser (3.3.14.0) sha256=62f8f76af7b919425ee2d811880e9dcb8011ab40bfd59970dfb583141697e58f
   prism (2.3.0) sha256=1a12f07cfc8627ae13036759d3b02347752badaadd596a2e98b88d12f38d3ad3
