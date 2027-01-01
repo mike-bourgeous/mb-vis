@@ -28,5 +28,7 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
-      - name: Run the default task
+      - name: Compile extensions
+        run: bundle exec rake compile
+      - name: Run the default Rake task
         run: bundle exec rake
