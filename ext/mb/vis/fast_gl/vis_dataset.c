@@ -10,53 +10,6 @@
 
 #define DATASET_SMOOTH_FACTOR 0.9 // Filter coefficients for transform smoothing
 
-#define DSET_LOCK_READ(dataset) do { \
-	int ds_l_rd_ret_ = pthread_rwlock_rdlock(&dataset->lock); \
-	if (ds_l_rd_ret_) { \
-		ERROR_OUT("\e[33mError obtaining read lock on %s dataset %p with id %d for %s: %d (%s)\n", \
-			#dataset, dataset, dataset->id, __func__, ds_l_rd_ret_, strerror(ds_l_rd_ret_)); \
-		fprintf(stderr, "\e[1;31m"); \
-		NL_PRINT_TRACE(stderr); \
-		fprintf(stderr, "\e[0m"); \
-	} \
-} while (0)
-
-#define DSET_LOCK_WRITE(dataset) do { \
-	DEBUG_OUT("Locking dataset %d for writing\n", dataset->id); \
-	int ds_l_wr_ret_ = pthread_rwlock_wrlock(&dataset->lock); \
-	if (ds_l_wr_ret_) { \
-		ERROR_OUT("\e[33mError obtaining write lock on %s dataset %p with id %d for %s: %d (%s)\n", \
-			#dataset, dataset, dataset->id, __func__, ds_l_wr_ret_, strerror(ds_l_wr_ret_)); \
-		fprintf(stderr, "\e[1;31m"); \
-		NL_PRINT_TRACE(stderr); \
-		fprintf(stderr, "\e[0m"); \
-	} \
-} while (0)
-
-#define DSET_LOCK_READ_WRITE(src, dest) do { \
-	DSET_LOCK_WRITE(dest); \
-	DSET_LOCK_READ(src); \
-} while (0)
-
-#define DSET_LOCK_WRITE_WRITE(src, dest) do { \
-	DSET_LOCK_WRITE(dest); \
-	DSET_LOCK_WRITE(src); \
-} while (0)
-
-#define DSET_UNLOCK(dataset) do { \
-	DEBUG_OUT("Unlocking dataset %d\n", dataset->id); \
-	int ds_ul_ret_ = pthread_rwlock_unlock(&dataset->lock); \
-	if (ds_ul_ret_) { \
-		ERROR_OUT("Error unlocking %s dataset %p with id %d after %s: %d (%s)\n", \
-			#dataset, dataset, dataset->id, __func__, ds_ul_ret_, strerror(ds_ul_ret_)); \
-	} \
-} while (0)
-
-#define DSET_UNLOCK_UNLOCK(src, dest) do { \
-	DSET_UNLOCK(src); \
-	DSET_UNLOCK(dest); \
-} while (0)
-
 // Passed to nl_fifo_clear_cb in vis_push_dataset, copy_dataset, etc.
 static void destroy_label_cb(void *element, __attribute__((unused)) void *user_data)
 {
@@ -100,17 +53,11 @@ static int realloc_dataset(struct dataset *data, size_t size)
 	return 0;
 }
 
-// Initializes the dataset's rwlock and data structures so that the dataset
+// Initializes the dataset's data structures so that the dataset
 // will show the loading animation, and assigns the dataset the given ID (which
 // should be unique).
 void vis_init_dataset(struct dataset *data, int id)
 {
-#ifdef PTHREAD_RWLOCK_WRITER_NONRECURSIVE_INITIALIZER_NP
-	data->lock = (pthread_rwlock_t)PTHREAD_RWLOCK_WRITER_NONRECURSIVE_INITIALIZER_NP;
-#else
-	data->lock = (pthread_rwlock_t)PTHREAD_RWLOCK_INITIALIZER;
-#endif
-
 	data->id = id;
 
 	data->parent = NULL;
@@ -133,40 +80,19 @@ void vis_init_dataset(struct dataset *data, int id)
 	data->axes.mode = AXES_DEFAULT;
 }
 
-static struct vis_mat4 vis_dataset_rot_matrix_unlocked(struct dataset *data)
+static struct vis_mat4 vis_dataset_rot_matrix(struct dataset *data)
 {
 	return vis_mat_xyz_rotation(data->s_xr * M_PI / 180, data->s_yr * M_PI / 180, data->s_zr * M_PI / 180);
 }
 
-static struct vis_mat4 vis_dataset_scale_matrix_unlocked(struct dataset *data)
+static struct vis_mat4 vis_dataset_scale_matrix(struct dataset *data)
 {
 	return vis_mat_xyz_scale(data->s_xs, data->s_ys, data->s_zs);
 }
 
-static struct vis_mat4 vis_dataset_prerot_matrix_unlocked(struct dataset *data)
+static struct vis_mat4 vis_dataset_prerot_matrix(struct dataset *data)
 {
 	return vis_mat_xyz_rotation(data->s_pre_xr * M_PI / 180, data->s_pre_yr * M_PI / 180, data->s_pre_zr * M_PI / 180);
-}
-
-// Call this with a dataset lock held
-struct vis_mat4 vis_dataset_transform_unlocked(struct dataset *data)
-{
-	struct vis_mat4 m;
-
-	m = vis_mat_mult(
-			vis_mat_xyz_translation(data->s_x, data->s_y, data->s_z),
-			vis_dataset_rot_matrix_unlocked(data)
-			);
-	m = vis_mat_mult(
-			m,
-			vis_dataset_scale_matrix_unlocked(data)
-			);
-	m = vis_mat_mult(
-			m,
-			vis_dataset_prerot_matrix_unlocked(data)
-			);
-
-	return m;
 }
 
 // Computes the dataset's own transformation matrix from its smoothed separate
@@ -175,45 +101,41 @@ struct vis_mat4 vis_dataset_transform(struct dataset *data)
 {
 	struct vis_mat4 m;
 
-	DSET_LOCK_READ(data);
-
-	m = vis_dataset_transform_unlocked(data);
-
-	DSET_UNLOCK(data);
+	m = vis_mat_mult(
+			vis_mat_xyz_translation(data->s_x, data->s_y, data->s_z),
+			vis_dataset_rot_matrix(data)
+			);
+	m = vis_mat_mult(
+			m,
+			vis_dataset_scale_matrix(data)
+			);
+	m = vis_mat_mult(
+			m,
+			vis_dataset_prerot_matrix(data)
+			);
 
 	return m;
 }
 
-static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *parent, int lock_self, int lock_parent)
+// Sets a dataset's parent to the given other dataset.  Overlay datasets and
+// the default dataset cannot be parents or children.  Doesn't check for cycles
+// in the parent/child graph.
+void vis_set_dataset_parent(struct dataset *data, struct dataset *parent)
 {
 	DEBUG_OUT("Changing dataset %d parent from %p to %p\n", data->id, data->parent, parent);
-	
-	if (lock_self) {
-		DSET_LOCK_WRITE(data);
-	}
 
 	if (data == parent) {
 		ERROR_OUT("Cannot make dataset %d its own parent\n", data->id);
-		if (lock_self) {
-			DSET_UNLOCK(data);
-		}
 		return;
 	}
 
 	if (data->id <= 0) {
 		ERROR_OUT("Cannot change the parent of overlay or default dataset %d.\n", data->id);
-		if (lock_self) {
-			DSET_UNLOCK(data);
-		}
 		return;
 	}
 
 	// If the dataset already has a parent, remove it first
 	if (data->parent) {
-		if (lock_parent) {
-			DSET_LOCK_WRITE(data->parent);
-		}
-
 		if (nl_fifo_remove(data->parent->children, data)) {
 			ERROR_OUT("Error removing dataset %d from its parent %d\n",
 					data->id, data->parent->id);
@@ -248,7 +170,7 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 		data->s_visible *= data->parent->s_visible;
 
 		// Need to project the dataset's position based on the parent's rotation etc.
-		struct vis_mat4 p_xf = vis_dataset_transform_unlocked(data->parent);
+		struct vis_mat4 p_xf = vis_dataset_transform(data->parent);
 		struct vis_vec4 offset = vis_mat_mult_vec(
 				p_xf,
 				(struct vis_vec4){ .v = { data->s_x, data->s_y, data->s_z, 1 } }
@@ -259,8 +181,8 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 
 		// Multiply existing rotation by the prerot matrix, then
 		// convert to x, y, z. TODO: follow parent chain
-		struct vis_mat4 p_prerot = vis_dataset_prerot_matrix_unlocked(data->parent);
-		struct vis_mat4 d_rot = vis_dataset_rot_matrix_unlocked(data);
+		struct vis_mat4 p_prerot = vis_dataset_prerot_matrix(data->parent);
+		struct vis_mat4 d_rot = vis_dataset_rot_matrix(data);
 		struct vis_mat4 rot = vis_mat_mult(p_prerot, d_rot);
 		struct vis_vec4 rxyz = vis_mat_xyz_from_rotation(rot);
 		data->s_xr = rxyz.x * 180.0 / M_PI;
@@ -272,9 +194,9 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 		// Rotate scaling matrix based on parent dataset's main
 		// rotation, then project the scaling vector into the parent's
 		// scale (TODO: is this right?)  TODO: follow parent chain
-		struct vis_mat4 p_rot = vis_dataset_rot_matrix_unlocked(data->parent);
+		struct vis_mat4 p_rot = vis_dataset_rot_matrix(data->parent);
 		/*
-		struct vis_mat4 p_s = vis_dataset_scale_matrix_unlocked(data->parent);
+		struct vis_mat4 p_s = vis_dataset_scale_matrix(data->parent);
 		struct vis_mat4 p_rs = vis_mat_mult(p_rot, p_s);
 		struct vis_vec4 d_s = vis_mat_mult_vec(p_rs, (struct vis_vec4){ .v = { data->s_xs, data->s_ys, data->s_zs } });
 		data->s_xs = d_s.x;
@@ -286,7 +208,7 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 		// convert to x, y, z. TODO: follow parent chain
 		// FIXME: appears to do nothing
 		// TODO: Maybe children should ignore pre-rotation
-		// struct vis_mat4 d_prerot = vis_dataset_prerot_matrix_unlocked(data);
+		// struct vis_mat4 d_prerot = vis_dataset_prerot_matrix(data);
 		// struct vis_mat4 prerot = vis_mat_mult(p_rot, d_prerot);
 		struct vis_vec4 prxyz = vis_mat_xyz_from_rotation(p_rot); // FIXME: this probably needs to compensate for the rotation from above as well
 		data->s_pre_xr = prxyz.x * 180.0 / M_PI;
@@ -322,20 +244,12 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 		data->s_yr -= rot.y * 180 / M_PI;
 		data->s_zr -= rot.z * 180 / M_PI;
 		*/
-
-		if (lock_parent) {
-			DSET_UNLOCK(data->parent);
-		}
 	}
 
 	data->parent = parent;
 	data->debug_next = 1; // XXX
 
 	if (parent) {
-		if (lock_parent) {
-			DSET_LOCK_WRITE(parent);
-		}
-
 		if (parent->id <= 0) {
 			ERROR_OUT("Overlay or default dataset %d cannot be made the parent of dataset %d\n",
 					parent->id, data->id);
@@ -347,7 +261,7 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 				data->s_visible /= data->parent->s_visible;
 			}
 
-			struct vis_mat4 p_xf = vis_mat_invert(vis_dataset_transform_unlocked(data->parent));
+			struct vis_mat4 p_xf = vis_mat_invert(vis_dataset_transform(data->parent));
 			struct vis_vec4 offset = vis_mat_mult_vec(
 					p_xf,
 					(struct vis_vec4){ .v = { data->s_x, data->s_y, data->s_z, 1 } }
@@ -359,13 +273,12 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 			// Multiply existing rotation by the prerot matrix, then
 			// convert to x, y, z. TODO: follow parent chain
 			// FIXME: ignores any existing dataset rotation
-			struct vis_mat4 p_prerot = vis_dataset_prerot_matrix_unlocked(data->parent);
+			struct vis_mat4 p_prerot = vis_dataset_prerot_matrix(data->parent);
 			struct vis_mat4 rot = vis_mat_invert(p_prerot);
 			struct vis_vec4 rxyz = vis_mat_xyz_from_rotation(rot);
 			data->s_xr = rxyz.x * 180.0 / M_PI;
 			data->s_yr = rxyz.y * 180.0 / M_PI;
 			data->s_zr = rxyz.z * 180.0 / M_PI;
-
 
 			// TODO: apply forward rotation compensation similar to
 			// semi-working reverse rotation compensation above
@@ -404,26 +317,10 @@ static void set_dataset_parent_unlocked(struct dataset *data, struct dataset *pa
 
 			nl_fifo_put(parent->children, data);
 		}
-
-		if (lock_parent) {
-			DSET_UNLOCK(parent);
-		}
-	}
-
-	if (lock_self) {
-		DSET_UNLOCK(data);
 	}
 }
 
-// Sets a dataset's parent to the given other dataset.  Overlay datasets and
-// the default dataset cannot be parents or children.  Doesn't check for cycles
-// in the parent/child graph.
-void vis_set_dataset_parent(struct dataset *data, struct dataset *parent)
-{
-	set_dataset_parent_unlocked(data, parent, 1, 1);
-}
-
-static void clear_dataset_unlocked(struct dataset *data)
+static void clear_dataset(struct dataset *data)
 {
 	DEBUG_OUT("Clearing dataset %d\n", data->id);
 
@@ -452,12 +349,8 @@ static void clear_dataset_unlocked(struct dataset *data)
 // the loading animation.  Preserves transformation and grid/axes.
 void vis_clear_dataset(struct dataset *data)
 {
-	DSET_LOCK_WRITE(data);
-
-	clear_dataset_unlocked(data);
+	clear_dataset(data);
 	realloc_dataset(data, MIN_DATASET_SIZE);
-
-	DSET_UNLOCK(data);
 }
 
 // Clears and frees the dataset's buffers and labels, causing the dataset to
@@ -466,8 +359,6 @@ void vis_clear_dataset(struct dataset *data)
 // region.
 void vis_reset_dataset(struct dataset *data)
 {
-	DSET_LOCK_WRITE(data);
-
 	data->visible = 1;
 
 	data->idle_speed = 1;
@@ -477,31 +368,24 @@ void vis_reset_dataset(struct dataset *data)
 	data->yoff = 0;
 	data->zoff = 0;
 
-	clear_dataset_unlocked(data);
+	clear_dataset(data);
 
 	free(data->points);
 	data->points = NULL;
 
 	nl_fifo_destroy(data->labels);
 	data->labels = NULL;
-
-	DSET_UNLOCK(data);
 }
 
-// Deallocates any internal data structures and destroys the dataset's lock,
-// but does not free the dataset itself.  First obtains a write lock to ensure
-// no other thread is using the dataset.
+// Deallocates any internal data structures, but does not free the dataset
+// itself.
 void vis_cleanup_dataset(struct dataset *data)
 {
-	int ret;
-
 	vis_reset_dataset(data);
 	vis_free_draw_list(data);
 
-	DSET_LOCK_WRITE(data);
-
 	if (data->parent) {
-		set_dataset_parent_unlocked(data, NULL, 0, 1);
+		vis_set_dataset_parent(data, NULL);
 	}
 
 	if (data->children) {
@@ -509,20 +393,11 @@ void vis_cleanup_dataset(struct dataset *data)
 
 		// Reparent any children to the top level
 		while((child = nl_fifo_get(data->children)) != NULL) {
-			DSET_LOCK_WRITE(child);
 			child->parent = NULL;
-			DSET_UNLOCK(child);
 		}
 
 		nl_fifo_destroy(data->children);
 		data->children = NULL;
-	}
-
-	DSET_UNLOCK(data);
-
-	ret = pthread_rwlock_destroy(&data->lock);
-	if (ret) {
-		ERROR_OUT("Error destroying lock on dataset %p: %d (%s)\n", data, ret, strerror(ret));
 	}
 }
 
@@ -674,8 +549,6 @@ void vis_add_label(struct dataset *data, struct label *label)
 // because of the copy) dataset modification command.
 void vis_copy_dataset(struct dataset *src, struct dataset *dest)
 {
-	DSET_LOCK_READ_WRITE(src, dest);
-
 	dest->points_changed = 1;
 
 	size_t new_count = MAX_NUM(src->num_points, dest->num_points);
@@ -713,12 +586,11 @@ void vis_copy_dataset(struct dataset *src, struct dataset *dest)
 			}
 		}
 	}
-
-	DSET_UNLOCK_UNLOCK(src, dest);
 }
 
-// Called by the *push* functions below to push points from src to dest.
-static void vis_push_points_unlocked(struct dataset *src, struct dataset *dest)
+// Removes dest's existing points (while preserving labels), pushes points from
+// src to dest, then removes src's points (while preserving labels).
+void vis_push_dataset_points(struct dataset *src, struct dataset *dest)
 {
 	size_t new_count = MAX_NUM(src->num_points, dest->num_points);
 	size_t old_count = dest->num_points;
@@ -761,8 +633,8 @@ static void vis_push_points_unlocked(struct dataset *src, struct dataset *dest)
 	}
 }
 
-// Called by the *push* functions below to push labels from src to dest.
-static void vis_push_labels_unlocked(struct dataset *src, struct dataset *dest)
+// Removes dest's existing labels, pushes labels from src to dest, then removes src's labels.
+void vis_push_dataset_labels(struct dataset *src, struct dataset *dest)
 {
 	struct nl_fifo *old_labels = dest->labels;
 	dest->labels = src->labels;
@@ -786,37 +658,14 @@ static void vis_push_labels_unlocked(struct dataset *src, struct dataset *dest)
 // region are left untouched.
 void vis_push_dataset(struct dataset *src, struct dataset *dest)
 {
-	DSET_LOCK_WRITE_WRITE(src, dest);
-
-	vis_push_points_unlocked(src, dest);
-	vis_push_labels_unlocked(src, dest);
-
-	DSET_UNLOCK_UNLOCK(src, dest);
-}
-
-// Removes dest's existing points (while preserving labels), pushes points from
-// src to dest, then removes src's points (while preserving labels).
-void vis_push_dataset_points(struct dataset *src, struct dataset *dest)
-{
-	DSET_LOCK_WRITE_WRITE(src, dest);
-	vis_push_points_unlocked(src, dest);
-	DSET_UNLOCK_UNLOCK(src, dest);
-}
-
-// Removes dest's existing labels, pushes labels from src to dest, then removes src's labels.
-void vis_push_dataset_labels(struct dataset *src, struct dataset *dest)
-{
-	DSET_LOCK_WRITE_WRITE(src, dest);
-	vis_push_labels_unlocked(src, dest);
-	DSET_UNLOCK_UNLOCK(src, dest);
+	vis_push_dataset_points(src, dest);
+	vis_push_dataset_labels(src, dest);
 }
 
 // Prepends or appends src's labels to dest, removing the same number of labels
 // from the end if shift is nonzero.
 void vis_concat_dataset_labels(struct dataset *src, struct dataset *dest, int prepend, int shift)
 {
-	DSET_LOCK_WRITE_WRITE(src, dest);
-
 	if (setup_labels(src) || setup_labels(dest)) {
 		return;
 	}
@@ -834,8 +683,6 @@ void vis_concat_dataset_labels(struct dataset *src, struct dataset *dest, int pr
 
 		nl_fifo_concat_end(src->labels, dest->labels);
 	}
-
-	DSET_UNLOCK_UNLOCK(src, dest);
 }
 
 // Sets the dataset spacing parameters.  Every incr points, xyz will be added
@@ -844,33 +691,16 @@ void vis_concat_dataset_labels(struct dataset *src, struct dataset *dest, int pr
 // rewritten.
 void vis_set_dataset_offset(struct dataset *data, int incr, float x, float y, float z)
 {
-	DSET_LOCK_WRITE(data);
-
 	data->off_incr = MAX_NUM(1, incr); // used as a divisor
 	data->xoff = x;
 	data->yoff = y;
 	data->zoff = z;
-
-	DSET_UNLOCK(data);
-}
-
-static int vis_dataset_subset_enabled_unlocked(struct dataset *data)
-{
-	return data->subset_start != 0 || data->subset_length >= 0;
 }
 
 // Returns 1 if the dataset has subsetting enabled.  Returns 0 otherwise.
 int vis_dataset_subset_enabled(struct dataset *data)
 {
-	int ret;
-
-	DSET_LOCK_READ(data);
-
-	ret = vis_dataset_subset_enabled_unlocked(data);
-
-	DSET_UNLOCK(data);
-
-	return ret;
+	return data->subset_start != 0 || data->subset_length >= 0;
 }
 
 // Sets a data subset range to display.  Pass 0 for start and -1 for length to
@@ -881,13 +711,9 @@ int vis_dataset_subset_enabled(struct dataset *data)
 // through a large dataset.
 void vis_set_dataset_subset(struct dataset *data, ssize_t start, ssize_t length)
 {
-	DSET_LOCK_WRITE(data);
-
 	// Upper-bound clamping happens during drawing
 	data->subset_start = start;
 	data->subset_length = MAX_NUM(-1, length);
-
-	DSET_UNLOCK(data);
 }
 
 // Adds increment to the subset start of every dataset that has subsetting
@@ -897,11 +723,9 @@ void vis_scroll_dataset_subsets(ssize_t increment)
 	struct dataset *d;
 	const struct nl_fifo_element *marker = NULL;
 	while((d = nl_fifo_next(vis_state.datasets, &marker))) {
-		DSET_LOCK_WRITE(d);
-		if (vis_dataset_subset_enabled_unlocked(d)) {
+		if (vis_dataset_subset_enabled(d)) {
 			d->subset_start += increment;
 		}
-		DSET_UNLOCK(d);
 	}
 }
 
@@ -912,20 +736,14 @@ void vis_scroll_dataset_subsets(ssize_t increment)
 // less than 1.0 will cause the dataset's own line thickness to be used.
 void vis_set_dataset_vectors(struct dataset *data, enum vector_axis axis, ssize_t offset, ssize_t interval, float thickness)
 {
-	DSET_LOCK_WRITE(data);
-
 	data->vector_axis = axis;
 	data->vector_offset = offset;
 	data->vector_interval = interval;
 	data->vector_thickness = thickness;
-
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_grid(struct dataset *data, struct grid *grid, int preserve_color)
 {
-	DSET_LOCK_WRITE(data);
-
 	float r = data->grid.r;
 	float g = data->grid.g;
 	float b = data->grid.b;
@@ -943,14 +761,10 @@ void vis_set_dataset_grid(struct dataset *data, struct grid *grid, int preserve_
 	if (data->grid.line_size < 1) {
 		data->grid.line_size = 1;
 	}
-
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_grid_color(struct dataset *data, float r, float g, float b, float a)
 {
-	DSET_LOCK_WRITE(data);
-
 	data->grid.r = r;
 	data->grid.g = g;
 	data->grid.b = b;
@@ -958,22 +772,16 @@ void vis_set_dataset_grid_color(struct dataset *data, float r, float g, float b,
 	if (isfinite(a)) {
 		data->grid.alpha = a;
 	}
-
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_axes(struct dataset *data, struct axes *axes)
 {
-	DSET_LOCK_WRITE(data);
 	data->axes = *axes;
-	DSET_UNLOCK(data);
 }
 
 // Skips all ongoing smoothing animations (s_* variables on struct dataset).
 void vis_jump_dataset(struct dataset *data)
 {
-	DSET_LOCK_WRITE(data);
-
 	data->s_visible = data->visible;
 
 	data->s_x = data->x;
@@ -991,14 +799,10 @@ void vis_jump_dataset(struct dataset *data)
 	data->s_xr = data->xrot;
 	data->s_yr = data->yrot;
 	data->s_zr = data->zrot;
-
-	DSET_UNLOCK(data);
 }
 
 void vis_move_dataset(struct dataset *data, int relative, float x, float y, float z)
 {
-	DSET_LOCK_WRITE(data);
-
 	if (relative) {
 		x += data->x;
 		y += data->y;
@@ -1008,14 +812,10 @@ void vis_move_dataset(struct dataset *data, int relative, float x, float y, floa
 	data->x = x;
 	data->y = y;
 	data->z = -z;
-
-	DSET_UNLOCK(data);
 }
 
 void vis_scale_dataset(struct dataset *data, int relative, float xs, float ys, float zs)
 {
-	DSET_LOCK_WRITE(data);
-
 	if (relative) {
 		xs *= data->xscale;
 		ys *= data->yscale;
@@ -1025,14 +825,10 @@ void vis_scale_dataset(struct dataset *data, int relative, float xs, float ys, f
 	data->xscale = xs;
 	data->yscale = ys;
 	data->zscale = zs;
-
-	DSET_UNLOCK(data);
 }
 
 void vis_rotate_dataset(struct dataset *data, int relative, int immediate, float xr, float yr, float zr)
 {
-	DSET_LOCK_WRITE(data);
-
 	if (relative) {
 		xr += data->xrot;
 		yr += data->yrot;
@@ -1052,14 +848,10 @@ void vis_rotate_dataset(struct dataset *data, int relative, int immediate, float
 		data->s_yr = yr;
 		data->s_zr = zr;
 	}
-
-	DSET_UNLOCK(data);
 }
 
 void vis_pre_rotate_dataset(struct dataset *data, int immediate, float xr, float yr, float zr)
 {
-	DSET_LOCK_WRITE(data);
-
 	xr = vis_clamp_angle(xr, NULL);
 	yr = vis_clamp_angle(yr, NULL);
 	zr = vis_clamp_angle(zr, NULL);
@@ -1073,16 +865,12 @@ void vis_pre_rotate_dataset(struct dataset *data, int immediate, float xr, float
 		data->s_pre_yr = yr;
 		data->s_pre_zr = zr;
 	}
-
-	DSET_UNLOCK(data);
 }
 
 // Moves the dataset back to the world origin with no rotation and 1:1 scale.
 // Does not clear the dataset's clipping parameters.
 void vis_reset_dataset_transform(struct dataset *data)
 {
-	DSET_LOCK_WRITE(data);
-
 	data->x = 0;
 	data->y = 0;
 	data->z = 0;
@@ -1095,8 +883,6 @@ void vis_reset_dataset_transform(struct dataset *data)
 	data->pre_xrot = 0;
 	data->pre_yrot = 0;
 	data->pre_zrot = 0;
-
-	DSET_UNLOCK(data);
 }
 
 // TODO: Cleaner way of unrotating labels?
@@ -1141,75 +927,53 @@ void vis_unapply_dataset_scalerot(struct dataset *data, int scale, int rot)
 // Clears the dataset's clipping region, so there is no volumetric clipping.
 void vis_reset_dataset_clip(struct dataset *data)
 {
-	DSET_LOCK_WRITE(data);
-
 	memset(&data->clip, 0, sizeof(struct clip));
-
-	DSET_UNLOCK(data);
 }
 
 // Sets the dataset's clipping region to the given clip parameters.
 void vis_set_dataset_clip(struct dataset *data, struct clip *clip)
 {
-	DSET_LOCK_WRITE(data);
-
 	data->clip = *clip;
-
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_visible(struct dataset *data, float visible)
 {
-	DSET_LOCK_WRITE(data);
 	data->visible = visible;
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_idle_speed(struct dataset *data, float speed)
 {
-	DSET_LOCK_WRITE(data);
 	data->idle_speed = speed;
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_draw_mode(struct dataset *data, enum draw_mode mode)
 {
-	DSET_LOCK_WRITE(data);
 	data->default_mode = mode;
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_thickness(struct dataset *data, float thickness)
 {
-	DSET_LOCK_WRITE(data);
 	data->thickness = MAX_NUM(0.1, thickness);
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_color_mode(struct dataset *data, enum color_mode mode)
 {
-	DSET_LOCK_WRITE(data);
 	data->color_mode = mode;
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_depth_func(struct dataset *data, GLenum depth_func, unsigned int clear)
 {
-	DSET_LOCK_WRITE(data);
 	data->depth_func = depth_func;
 	data->clear_depth = !!clear;
-	DSET_UNLOCK(data);
 }
 
 void vis_set_dataset_stipple(struct dataset *data, int enabled)
 {
-	DSET_LOCK_WRITE(data);
 	data->stipple = !!enabled;
-	DSET_UNLOCK(data);
 }
 
 // Adds the source dataset to the end of the destination dataset
-static int append_dataset_unlocked(struct dataset *src, struct dataset *dest)
+static int append_dataset(struct dataset *src, struct dataset *dest)
 {
 	if (vis_grow_dataset(dest, src->num_valid_points)) {
 		ERROR_OUT("Error growing destination dataset %d when appending from dataset %d\n", dest->id, src->id);
@@ -1224,7 +988,7 @@ static int append_dataset_unlocked(struct dataset *src, struct dataset *dest)
 	return 0;
 }
 
-static int prepend_dataset_unlocked(struct dataset *src, struct dataset *dest)
+static int prepend_dataset(struct dataset *src, struct dataset *dest)
 {
 	if (vis_grow_dataset(dest, src->num_valid_points)) {
 		ERROR_OUT("Error growing destination dataset %d when prepending from dataset %d\n", dest->id, src->id);
@@ -1240,7 +1004,7 @@ static int prepend_dataset_unlocked(struct dataset *src, struct dataset *dest)
 	return 0;
 }
 
-static void remove_from_start_unlocked(struct dataset *dest, size_t count)
+void vis_dataset_remove_start(struct dataset *dest, size_t count)
 {
 	dest->points_changed = 1;
 
@@ -1255,7 +1019,7 @@ static void remove_from_start_unlocked(struct dataset *dest, size_t count)
 	dest->num_valid_points -= count;
 }
 
-static void remove_from_end_unlocked(struct dataset *dest, size_t count)
+void vis_dataset_remove_end(struct dataset *dest, size_t count)
 {
 	dest->points_changed = 1;
 
@@ -1267,70 +1031,40 @@ static void remove_from_end_unlocked(struct dataset *dest, size_t count)
 	dest->num_valid_points -= count;
 }
 
-void vis_dataset_remove_start(struct dataset *data, size_t count)
-{
-	DSET_LOCK_WRITE(data);
-	remove_from_start_unlocked(data, count);
-	DSET_UNLOCK(data);
-}
-
-void vis_dataset_remove_end(struct dataset *data, size_t count)
-{
-	DSET_LOCK_WRITE(data);
-	remove_from_end_unlocked(data, count);
-	DSET_UNLOCK(data);
-}
-
 // Appends all of the points in src to the end of dest, then clears src.  Does
 // not append or remove any labels in dest, but does clear any labels in src.
 void vis_append_dataset(struct dataset *src, struct dataset *dest)
 {
-	DSET_LOCK_WRITE_WRITE(src, dest);
+	append_dataset(src, dest);
 
-	append_dataset_unlocked(src, dest);
-
-	clear_dataset_unlocked(src);
-
-	DSET_UNLOCK_UNLOCK(src, dest);
+	clear_dataset(src);
 }
 
 // Removes the leading src->num_valid_points points from dest, appends all of
 // src's points to dest, then clears src.
 void vis_append_shift_dataset(struct dataset *src, struct dataset *dest)
 {
-	DSET_LOCK_WRITE_WRITE(src, dest);
-
-	remove_from_start_unlocked(dest, src->num_valid_points);
-	append_dataset_unlocked(src, dest);
-	clear_dataset_unlocked(src);
-
-	DSET_UNLOCK_UNLOCK(src, dest);
+	vis_dataset_remove_start(dest, src->num_valid_points);
+	append_dataset(src, dest);
+	clear_dataset(src);
 }
 
 // Inserts all of src's points before the beginning of dest's points, then
 // clears src.  Does not add or remove any labels in dest.
 void vis_prepend_dataset(struct dataset *src, struct dataset *dest)
 {
-	DSET_LOCK_WRITE_WRITE(src, dest);
+	prepend_dataset(src, dest);
 
-	prepend_dataset_unlocked(src, dest);
-
-	clear_dataset_unlocked(src);
-
-	DSET_UNLOCK_UNLOCK(src, dest);
+	clear_dataset(src);
 }
 
 // Removes the trailing src->num_valid_points points from dest, inserts src's
 // points before dest's, then clears src.
 void vis_prepend_shift_dataset(struct dataset *src, struct dataset *dest)
 {
-	DSET_LOCK_WRITE_WRITE(src, dest);
-
-	remove_from_end_unlocked(dest, src->num_valid_points);
-	prepend_dataset_unlocked(src, dest);
-	clear_dataset_unlocked(src);
-
-	DSET_UNLOCK_UNLOCK(src, dest);
+	vis_dataset_remove_end(dest, src->num_valid_points);
+	prepend_dataset(src, dest);
+	clear_dataset(src);
 }
 
 // Prints debugging information about the dataset
@@ -1456,7 +1190,7 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 		}
 
 		INFO_OUT("\e[1;38;5;26mDataset %d computed matrix:\e[22m\n", data->id);
-		vis_mat_print(stderr, vis_dataset_transform_unlocked(data));
+		vis_mat_print(stderr, vis_dataset_transform(data));
 		fprintf(stderr, "\e[0m");
 
 		data->debug_next = 0;
@@ -1855,8 +1589,6 @@ static void vis_disable_clipping(struct dataset *data __attribute__((unused)))
 
 void vis_draw_dataset(struct dataset *data, float base_alpha)
 {
-	DSET_LOCK_READ(data);
-
 	if (data->last_frame == vis_state.draw_frame) {
 		// FIXME: This message can't actually be printed for a cycle
 		// because none of the datasets in the cycle will be drawn
@@ -1864,7 +1596,6 @@ void vis_draw_dataset(struct dataset *data, float base_alpha)
 		// one incoming edge).
 		ERROR_OUT("\e[31mDataset %d was already drawn on frame %lu!  Possible parent cycle!\e[0m\n",
 				data->id, vis_state.draw_frame);
-		DSET_UNLOCK(data);
 		return;
 	}
 	data->last_frame = vis_state.draw_frame;
@@ -1873,7 +1604,6 @@ void vis_draw_dataset(struct dataset *data, float base_alpha)
 	// drawing grids, and alpha and depth testing without depth sorting.
 	if (base_alpha == 0 || data->s_visible == 0) {
 		DEBUG_OUT("Dataset %d is hidden; not drawing.\n", data->id);
-		DSET_UNLOCK(data);
 		return;
 	}
 
@@ -1994,8 +1724,6 @@ void vis_draw_dataset(struct dataset *data, float base_alpha)
 	char dataset_id[32];
 	snprintf(dataset_id, 32, "Dataset %d", data->id);
 	check_gl_errors(dataset_id);
-
-	DSET_UNLOCK(data);
 
 	glPopMatrix();
 }

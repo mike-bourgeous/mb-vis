@@ -8,7 +8,6 @@
 #ifndef MB_VIS_NLUTILS_H_
 #define MB_VIS_NLUTILS_H_
 
-#include <execinfo.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/types.h>
@@ -22,13 +21,6 @@
 // Prints an error and evaluates to 1 if o is NULL, or to 0 otherwise.
 #define CHECK_NULL(o) ( (o) == NULL ? ( fprintf(stderr, "\e[0;1m%s:%d: %s(): \"%s\" is null.\e[0m\n", \
 				__FILE__, __LINE__, __func__, #o), 1 ) : 0 )
-
-// Prints a backtrace to the given FILE *.
-#define NL_PRINT_TRACE(outfile) do { \
-	void *bk_trace[50]; \
-	fflush(outfile); \
-	backtrace_symbols_fd(bk_trace, backtrace(bk_trace, ARRAY_SIZE(bk_trace)), fileno(outfile)); \
-} while(0)
 
 /*
  * Internal FIFO data structure.  Fields should not be modified by the user,

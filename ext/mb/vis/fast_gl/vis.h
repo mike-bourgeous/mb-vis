@@ -237,7 +237,6 @@ struct clip {
 };
 
 struct dataset {
-	pthread_rwlock_t lock;     // Prevent updates while drawing
 
 	int id;                    // User-assigned dataset ID (negative means overlay camera/no rotation)
 
@@ -450,7 +449,6 @@ void vis_prepend_shift_dataset(struct dataset *src, struct dataset *dest);
 void vis_dataset_remove_start(struct dataset *data, size_t count);
 void vis_dataset_remove_end(struct dataset *data, size_t count);
 
-struct vis_mat4 vis_dataset_transform_unlocked(struct dataset *data);
 struct vis_mat4 vis_dataset_transform(struct dataset *data);
 void vis_debug_dataset(struct dataset *data, int forced, int show_modelview);
 void vis_draw_label(struct dataset *data, struct label *l, float base_alpha);
