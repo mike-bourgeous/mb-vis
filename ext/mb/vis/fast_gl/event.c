@@ -172,6 +172,11 @@ void handle_events(void)
 				}
 				break;
 
+			case DestroyNotify:
+				// Another program destroyed the window
+				gl_win.close_requested = 1;
+				break;
+
 			case Expose:
 				break;
 

@@ -39,6 +39,9 @@ int vis_init(void)
 	vis_state.label_font = render_glyphset("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 300);
 	vis_state.mono_font = render_glyphset("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 300);
 	if (vis_state.label_font == NULL || vis_state.mono_font == NULL) {
+		delete_glyphset(vis_state.label_font);
+		delete_glyphset(vis_state.mono_font);
+		memset(&vis_state, 0, sizeof(vis_state));
 		return -1;
 	}
 

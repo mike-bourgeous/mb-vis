@@ -41,6 +41,46 @@ RSpec.describe(MB::Vis::GL) do
     end
   end
 
+  describe '.open', skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is not set' do
+    def open_window(title = 'mb-vis spec', **)
+      described_class.open(title, width: 320, height: 240, **)
+    end
+
+    after { described_class.close if MB::Vis::FastGL.open? }
+
+    it 'raises an error for sizes that X does not allow' do
+      [{ width: 0 }, { height: -1 }, { width: 32_768 }].each do |size|
+        expect { open_window(**size) }.to raise_error(ArgumentError, /size/)
+      end
+    end
+
+    it 'raises an error for null bytes in the title' do
+      expect { open_window("mb-vis\0spec") }.to raise_error(ArgumentError, /null/)
+    end
+
+    it 'raises an error if there is already a window' do
+      open_window
+      expect { open_window }.to raise_error(/already exists/)
+    end
+
+    context 'when OpenGL cannot be initialized' do
+      before { allow(MB::Vis::FastGL).to receive(:init_gl).and_raise('failed') }
+
+      it 'raises the error' do
+        expect { open_window }.to raise_error('failed')
+      end
+
+      it 'closes the window' do
+        begin
+          open_window
+        rescue RuntimeError
+          # Covered above
+        end
+        expect(MB::Vis::FastGL.open?).to be(false)
+      end
+    end
+  end
+
   describe '.start', skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is not set' do
     def start
       described_class.start('mb-vis spec', width: 320, height: 240)

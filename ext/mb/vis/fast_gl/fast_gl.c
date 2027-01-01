@@ -27,8 +27,58 @@ struct motif_hints {
 	unsigned long status;
 };
 
+// The X protocol uses 16 bits for sizes, and some servers treat them as signed
+#define MAX_WINDOW_SIZE 32767
+
 // TODO: make parameter?
 gl_window gl_win = { .opened = 0, .initialized = 0 };
+
+// X errors on the window's display.  Xlib ends the process for these by default.
+#define MAX_X_ERRORS_PRINTED 20
+static unsigned int x_error_count;
+static char x_error_text[160]; // The first error since the window started opening
+static XErrorHandler previous_x_handler;
+
+static int handle_x_error(Display *dpy, XErrorEvent *event)
+{
+	// Xlib only has one handler for the whole process, so leave errors from
+	// other libraries' displays to them.
+	if (dpy != gl_win.dpy) {
+		return previous_x_handler ? previous_x_handler(dpy, event) : 0;
+	}
+
+	char text[80];
+	XGetErrorText(dpy, event->error_code, text, sizeof(text));
+
+	if (x_error_count++ == 0) {
+		snprintf(x_error_text, sizeof(x_error_text), "%s (X request %d.%d)",
+				text, event->request_code, event->minor_code);
+	}
+
+	// Something that fails in every frame shouldn't flood the terminal
+	if (x_error_count <= MAX_X_ERRORS_PRINTED) {
+		ERROR_OUT("X error: %s (request %d.%d)%s\n", text, event->request_code, event->minor_code,
+				x_error_count == MAX_X_ERRORS_PRINTED ? "; hiding any more errors" : "");
+	}
+
+	return 0;
+}
+
+static void catch_x_errors(void)
+{
+	x_error_count = 0;
+	x_error_text[0] = 0;
+	previous_x_handler = XSetErrorHandler(handle_x_error);
+}
+
+static void restore_x_errors(void)
+{
+	// Something else may have replaced our handler since
+	XErrorHandler current = XSetErrorHandler(previous_x_handler);
+	if (current != handle_x_error) {
+		XSetErrorHandler(current);
+	}
+}
 
 // Called from the X11 event loop when the window is moved or resized
 void window_resized(int x, int y, unsigned int width, unsigned int height)
@@ -262,6 +312,15 @@ static void release_context(void)
 	}
 }
 
+// Releases everything from create_window, even if it only got part of the way.
+static void close_display(void)
+{
+	release_context();
+	XCloseDisplay(gl_win.dpy);
+	restore_x_errors();
+	memset(&gl_win, 0, sizeof(gl_window));
+}
+
 /* This function cleans up after our program */
 static void kill_window(void)
 {
@@ -271,9 +330,7 @@ static void kill_window(void)
 	glClear(GL_COLOR_BUFFER_BIT);
 	swap_buffers_sync();
 
-	release_context();
-	XCloseDisplay(gl_win.dpy);
-	memset(&gl_win, 0, sizeof(gl_window));
+	close_display();
 }
 
 // Keeps the window at its current size, e.g. while recording.
@@ -434,14 +491,12 @@ static XVisualInfo *choose_visual(Display *dpy, int screen, int double_buffered)
 	return NULL;
 }
 
-/* This function creates the GLX window */
-static int create_window(char *title, unsigned int *width, unsigned int *height, int fullscreen)
+/*
+ * This function creates the GLX window.  Returns nonzero on error; call
+ * close_display after that if gl_win.dpy is set.
+ */
+static int open_window(char *title, unsigned int *width, unsigned int *height, int fullscreen)
 {
-	if (gl_win.opened) {
-		ERROR_OUT("Window already exists\n");
-		return 1;
-	}
-
 	XVisualInfo *vi;
 	int glx_major_version, glx_minor_version;
 	Window win_dummy;
@@ -456,6 +511,7 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 		ERROR_OUT("Unable to open X display\n");
 		return -1;
 	}
+	catch_x_errors();
 	gl_win.screen = DefaultScreen(gl_win.dpy);
 
 	if((vi = choose_visual(gl_win.dpy, gl_win.screen, 1)) == NULL)
@@ -524,7 +580,10 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	XFlush(gl_win.dpy);
 
 	// Connect the rendering context to the window
-	glXMakeCurrent(gl_win.dpy, gl_win.win, gl_win.ctx);
+	if (!glXMakeCurrent(gl_win.dpy, gl_win.win, gl_win.ctx)) {
+		ERROR_OUT2("Could not use rendering context.\n");
+		return -1;
+	}
 	if(!glXIsDirect(gl_win.dpy, gl_win.ctx)) {
 		WARNING_OUT("DRI (Direct Rendering) not detected.  Check for the necessary libraries.\n");
 	}
@@ -538,10 +597,28 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	gl_win.refresh = get_refresh_rate(gl_win.dpy, gl_win.win);
 	INFO_OUT("Current refresh rate is %.4fHz\n", gl_win.refresh);
 
+	// Wait for any errors from the requests above
+	XSync(gl_win.dpy, False);
+	if (x_error_count) {
+		return -1;
+	}
+
 	gl_win.owner = pthread_self();
 	gl_win.opened = 1;
 
 	return 0;
+}
+
+static int create_window(char *title, unsigned int *width, unsigned int *height, int fullscreen)
+{
+	x_error_text[0] = 0;
+
+	int ret = open_window(title, width, height, fullscreen);
+	if (ret && gl_win.dpy) {
+		close_display();
+	}
+
+	return ret;
 }
 
 // Raises an error if the window belongs to another thread.
@@ -558,10 +635,22 @@ static void check_owner(void)
  */
 static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE title, VALUE width, VALUE height, VALUE fullscreen)
 {
-	char *c_title = StringValuePtr(title);
-	unsigned int c_width = FIX2INT(width);
-	unsigned int c_height = FIX2INT(height);
+	char *c_title = StringValueCStr(title); // raises an error for null bytes
+	int int_width = NUM2INT(width);
+	int int_height = NUM2INT(height);
 	int c_fullscreen = RTEST(fullscreen);
+
+	if (int_width < 1 || int_width > MAX_WINDOW_SIZE || int_height < 1 || int_height > MAX_WINDOW_SIZE) {
+		rb_raise(rb_eArgError, "Window size must be from 1x1 to %dx%d (got %dx%d)",
+				MAX_WINDOW_SIZE, MAX_WINDOW_SIZE, int_width, int_height);
+	}
+
+	if (gl_win.opened) {
+		rb_raise(rb_eRuntimeError, "The application window already exists");
+	}
+
+	unsigned int c_width = int_width;
+	unsigned int c_height = int_height;
 
 #ifdef HAVE_RB_THREAD_LOCK_NATIVE_THREAD
 	// Ruby can move its threads between native threads (RUBY_MN_THREADS=1),
@@ -572,8 +661,11 @@ static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE ti
 	int ret = create_window(c_title, &c_width, &c_height, c_fullscreen);
 
 	if (ret) {
-		rb_raise(rb_eRuntimeError, "Unable to create the application window");
+		rb_raise(rb_eRuntimeError, "Unable to create the application window%s%s",
+				x_error_text[0] ? ": " : "", x_error_text);
 	}
+
+	RB_GC_GUARD(title);
 
 	return rb_ary_new3(2, INT2FIX(c_width), INT2FIX(c_height));
 }
