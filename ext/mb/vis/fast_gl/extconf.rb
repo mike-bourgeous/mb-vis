@@ -4,7 +4,7 @@ require 'mkmf'
 
 have_library('X11')
 have_library('Xext')
-have_library('Xxf86vm')
+have_library('Xrandr')
 have_library('GL')
 have_library('GLU')
 

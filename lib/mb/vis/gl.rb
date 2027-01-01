@@ -13,8 +13,8 @@ module MB
       # :width - Window width (excluding frame).
       # :height - Window height (excluding frame).
       # :fullscreen - Whether to make the window fullscreen.
-      def open(title = 'mb-vis', width: 1000, height: 1000, fullscreen: false, refresh: 120, refresh_range: 180)
-        FastGL.create_window(title, width, height, false, fullscreen, refresh, refresh_range)
+      def open(title = 'mb-vis', width: 1000, height: 1000, fullscreen: false)
+        FastGL.create_window(title, width, height, fullscreen)
         FastGL.init_gl(true, true)
       end
 

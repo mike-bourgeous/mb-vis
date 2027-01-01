@@ -23,7 +23,7 @@
 #include <GL/glext.h>
 #include <GL/glx.h>
 #include <GL/glxext.h>
-#include <X11/extensions/xf86vmode.h>
+#include <X11/extensions/Xrandr.h>
 #include <X11/keysym.h>
 #include <X11/Xatom.h>
 
@@ -120,14 +120,12 @@ typedef struct {
 	Window win;
 	GLXContext ctx;
 	XSetWindowAttributes attr;
-	XF86VidModeModeInfo desk_mode;
 	int x, y;
-	float refresh;
+	float refresh; // Refresh rate in Hz of the monitor the window opened on; 0 if unknown
 	float aspect;
 	unsigned int width, height;
 	unsigned int depth;
 	unsigned int fs:1;
-	unsigned int change_mode:1;
 	unsigned int resizing_disabled:1;
 	unsigned int srgb:1;
 
@@ -162,6 +160,10 @@ static inline void htPremul(float r, float g, float b, float a)
 // TODO Call this from the X11 event loop when the window is resized
 static void window_resized(int x, int y, unsigned int width, unsigned int height)
 {
+	// TODO: update gl_win.refresh with get_refresh_rate() here, before the
+	// early return below, as moving to another monitor can change the rate
+	// without changing the window's size.
+
 	// Prevent possible division by zero
 	if(height == 0) {
 		height = 1;
@@ -373,16 +375,6 @@ static void release_context(void)
 	}
 }
 
-static void restore_resolution(void)
-{
-	/* Return to the original desktop resolution */
-	if(gl_win.change_mode)
-	{
-		XF86VidModeSwitchToMode(gl_win.dpy, gl_win.screen, &gl_win.desk_mode);
-		XF86VidModeSetViewPort(gl_win.dpy, gl_win.screen, 0, 0);
-	}
-}
-
 /* This function cleans up after our program */
 static void kill_window(void)
 {
@@ -393,7 +385,6 @@ static void kill_window(void)
 	swap_buffers_sync();
 
 	release_context();
-	restore_resolution();
 	XCloseDisplay(gl_win.dpy);
 	memset(&gl_win, 0, sizeof(gl_window));
 }
@@ -415,8 +406,100 @@ static void enable_resizing(void)
 	XChangeWindowAttributes(gl_win.dpy, gl_win.win, CWEventMask, &gl_win.attr);
 }
 
+// Returns the length of the overlap between two ranges, or 0 if they don't overlap.
+static long overlap(long start1, long length1, long start2, long length2)
+{
+	long start = start1 > start2 ? start1 : start2;
+	long end1 = start1 + length1;
+	long end2 = start2 + length2;
+	long end = end1 < end2 ? end1 : end2;
+
+	return end > start ? end - start : 0;
+}
+
+// Returns the refresh rate in Hz of the given mode, or 0 if it isn't known.
+static float mode_refresh_rate(const XRRScreenResources *res, RRMode id)
+{
+	for (int i = 0; i < res->nmode; i++) {
+		const XRRModeInfo *mode = &res->modes[i];
+
+		if (mode->id != id) {
+			continue;
+		}
+
+		double vtotal = mode->vTotal;
+		if (mode->modeFlags & RR_DoubleScan) {
+			vtotal *= 2;
+		}
+		if (mode->modeFlags & RR_Interlace) {
+			vtotal /= 2;
+		}
+
+		double pixels = mode->hTotal * vtotal;
+		return pixels > 0 ? mode->dotClock / pixels : 0;
+	}
+
+	return 0;
+}
+
+/*
+ * Returns the current refresh rate in Hz of the monitor showing the largest
+ * part of the window (or of the first active monitor, if none shows it), or 0
+ * if the X server can't say.
+ */
+static float get_refresh_rate(Display *dpy, Window win)
+{
+	int event_base, error_base, major, minor;
+
+	// XRRGetScreenResourcesCurrent needs version 1.3
+	if (!XRRQueryExtension(dpy, &event_base, &error_base) ||
+			!XRRQueryVersion(dpy, &major, &minor) ||
+			major < 1 || (major == 1 && minor < 3)) {
+		return 0;
+	}
+
+	XWindowAttributes attr;
+	Window child;
+	int x, y;
+	if (!XGetWindowAttributes(dpy, win, &attr) ||
+			!XTranslateCoordinates(dpy, win, attr.root, 0, 0, &x, &y, &child)) {
+		return 0;
+	}
+
+	// "Current" avoids polling the hardware for changes, which can be slow
+	XRRScreenResources *res = XRRGetScreenResourcesCurrent(dpy, attr.root);
+	if (!res) {
+		return 0;
+	}
+
+	RRMode best_mode = None;
+	long best_area = -1;
+	for (int i = 0; i < res->ncrtc; i++) {
+		XRRCrtcInfo *crtc = XRRGetCrtcInfo(dpy, res, res->crtcs[i]);
+		if (!crtc) {
+			continue;
+		}
+
+		long area = overlap(x, attr.width, crtc->x, crtc->width) *
+			overlap(y, attr.height, crtc->y, crtc->height);
+
+		if (crtc->mode != None && area > best_area) {
+			best_mode = crtc->mode;
+			best_area = area;
+		}
+
+		XRRFreeCrtcInfo(crtc);
+	}
+
+	float refresh = mode_refresh_rate(res, best_mode);
+
+	XRRFreeScreenResources(res);
+
+	return refresh;
+}
+
 /* This function creates the GLX window */
-static int create_window(char *title, unsigned int *width, unsigned int *height, int change_mode, int fullscreen, float target_refresh, float target_refresh_range)
+static int create_window(char *title, unsigned int *width, unsigned int *height, int fullscreen)
 {
 	if (gl_win.opened) {
 		ERROR_OUT("Window already exists\n");
@@ -424,14 +507,7 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	}
 
 	XVisualInfo *vi;
-	int dpy_x = 0, dpy_y = 0, dpy_width = *width, dpy_height = *height;
-	int i;
 	int glx_major_version, glx_minor_version;
-	int vid_mode_major_version, vid_mode_minor_version;
-	XF86VidModeModeInfo **modes = NULL;
-	int mode_num;
-	int best_mode = 0;
-	int compromise = 100;
 	Window win_dummy;
 	unsigned int border_dummy;
 
@@ -473,67 +549,11 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	}
 	gl_win.screen = DefaultScreen(gl_win.dpy);
 
-	XF86VidModeQueryVersion(gl_win.dpy, &vid_mode_major_version, &vid_mode_minor_version);
-	DEBUG_OUT("XF86VidMode Extension Version %d.%d\n", vid_mode_major_version, vid_mode_minor_version);
-	XF86VidModeGetAllModeLines(gl_win.dpy, gl_win.screen, &mode_num, &modes);
-
-	/* Save the desktop resolution */
-	gl_win.desk_mode = *modes[0];
-
-	gl_win.refresh = (float)modes[0]->dotclock * 1000.0 / (float)(modes[0]->vtotal * modes[0]->htotal);
-	INFO_OUT("Current refresh rate is %.4fHz\n", gl_win.refresh);
-
-	gl_win.change_mode = !!change_mode;
-
-	if (change_mode) {
-		/* Keep the desktop resolution if it matches */
-		if(modes[0]->hdisplay == *width && modes[0]->vdisplay == *height &&
-				gl_win.refresh < target_refresh + target_refresh_range &&
-				gl_win.refresh > target_refresh - target_refresh_range) {
-			best_mode = 0;
-		} else {
-			/* Look for a matching mode */
-			for(i = 0, best_mode = 0; i < mode_num; i++)
-			{
-				float mode_refresh = (float)modes[i]->dotclock * 1000.0 / (float)(modes[i]->vtotal * modes[i]->htotal);
-
-				if((modes[i]->hdisplay == *width) && (modes[i]->vdisplay == *height) && mode_refresh < target_refresh + target_refresh_range && mode_refresh > target_refresh - target_refresh_range)
-				{
-					/* Exact match found */
-					best_mode = i;
-					compromise = 0;
-					break;
-				} else if((modes[i]->hdisplay == *width) && (modes[i]->vdisplay > *height) && (compromise >= 1)) {
-					/* Approximate match found - height is larger than wanted */
-					best_mode = i;
-					compromise = 1;
-				} else if((modes[i]->hdisplay == *width) && (compromise >= 2)) {
-					/* If a large enough mode cannot be found, at least try for width */
-					best_mode = i;
-					compromise = 2;
-				} else if((modes[i]->hdisplay > *width) && (modes[i]->vdisplay > *height)
-						&& (modes[i]->hdisplay < modes[0]->hdisplay)
-						&& (compromise >= 3)) {
-					/* Find the smallest mode that's bigger than the mode requested,
-					 * but smaller than the desktop mode */
-					best_mode = i;
-					compromise = 3;
-				}
-			}
-		}
-	} else {
-		dpy_x = 0;
-		dpy_y = 0;
-		dpy_width = gl_win.desk_mode.hdisplay;
-		dpy_height = gl_win.desk_mode.vdisplay;
-	}
-
 	if((vi = glXChooseVisual(gl_win.dpy, gl_win.screen, attr_list_dbl)) == NULL)
 	{
 		ERROR_OUT2("Could not choose double buffered visual.  Trying single buffered.\n");
 		if((vi = glXChooseVisual(gl_win.dpy, gl_win.screen, attr_list_sgl)) == NULL) {
 			ERROR_OUT2("Could not create OpenGL visual.\n");
-			XFree(modes);
 			return -1;
 		}
 	}
@@ -543,57 +563,12 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 
 	if(!(gl_win.ctx = glXCreateContext(gl_win.dpy, vi, 0, True))) {
 		ERROR_OUT2("Could not create rendering context.\n");
-		XFree(modes);
 		XFree(vi);
 		return -1;
 	}
 
 	gl_win.attr.colormap = XCreateColormap(gl_win.dpy, RootWindow(gl_win.dpy, vi->screen), vi->visual, AllocNone);
 	gl_win.attr.border_pixel = 0;
-
-	if(gl_win.change_mode) {
-		/* Create a full screen window */
-		/* If an exact mode wasn't found, scale and move visual accordingly */
-		switch(compromise) {
-			default:
-			case 0:
-				dpy_width = modes[best_mode]->hdisplay;
-				dpy_height = modes[best_mode]->vdisplay;
-				dpy_x = 0;
-				dpy_y = 0;
-				break;
-			case 1:
-			case 2:
-				/* TODO: better handle the second compromise case */
-				dpy_width = modes[best_mode]->hdisplay;
-				dpy_height = *height;
-				dpy_x = 0;
-				dpy_y = (modes[best_mode]->vdisplay - *height) / 2;
-				break;
-			case 3:
-				dpy_width = *width;
-				dpy_height = *height;
-				dpy_x = (modes[best_mode]->hdisplay - *width) / 2;
-				dpy_y = (modes[best_mode]->vdisplay - *height) / 2;
-		}
-		*width = dpy_width;
-		*height = dpy_height;
-		gl_win.x = dpy_x;
-		gl_win.y = dpy_y;
-
-		gl_win.refresh = (float)modes[best_mode]->dotclock * 1000.0 / (float)(modes[best_mode]->vtotal * modes[best_mode]->htotal);
-		DEBUG_OUT("Resolution %dx%d, offset %dx%d\n", dpy_width, dpy_height, dpy_x, dpy_y);
-		if(best_mode != 0) {
-			/* Only switch if best mode isn't desktop mode */
-			INFO_OUT("Switching video mode\n");
-			XF86VidModeSwitchToMode(gl_win.dpy, gl_win.screen, modes[best_mode]);
-		}
-		XF86VidModeSetViewPort(gl_win.dpy, gl_win.screen, 0, 0);
-	}
-
-	if (fullscreen && gl_win.change_mode) {
-		gl_win.attr.override_redirect = True;
-	}
 
 	DEBUG_OUT("Creating window\n");
 
@@ -603,21 +578,11 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	gl_win.win = XCreateWindow(gl_win.dpy, RootWindow(gl_win.dpy, vi->screen),
 			0, 0, *width, *height, 0,
 			vi->depth, InputOutput, vi->visual,
-			CWBorderPixel | CWColormap | CWEventMask | CWOverrideRedirect,
+			CWBorderPixel | CWColormap | CWEventMask,
 			&gl_win.attr);
 
 	XSetStandardProperties(gl_win.dpy, gl_win.win, title, title, None, NULL, 0, NULL);
 
-	if (gl_win.change_mode) {
-		XWarpPointer(gl_win.dpy, None, gl_win.win, 0, 0, 0, 0, 32, 32);
-		XGrabKeyboard(gl_win.dpy, gl_win.win, True, GrabModeAsync, GrabModeAsync, CurrentTime);
-		XGrabPointer(gl_win.dpy, gl_win.win, True,
-				ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
-				GrabModeAsync, GrabModeAsync,
-				gl_win.win, None, CurrentTime);
-	}
-
-	XFree(modes);
 	XFree(vi);
 
 	// Ask for window close notifications
@@ -660,6 +625,10 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 		     &border_dummy, &gl_win.depth);
 	window_resized(gl_win.x, gl_win.y, *width, *height);
 
+	// The window manager may still move the window to another monitor after this
+	gl_win.refresh = get_refresh_rate(gl_win.dpy, gl_win.win);
+	INFO_OUT("Current refresh rate is %.4fHz\n", gl_win.refresh);
+
 	gl_win.opened = 1;
 
 	return 0;
@@ -668,17 +637,14 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 /*
  * Creates an OpenGL window (call this *before* calling init_gl).
  */
-static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE title, VALUE width, VALUE height, VALUE change_mode, VALUE fullscreen, VALUE target_refresh, VALUE target_refresh_range)
+static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE title, VALUE width, VALUE height, VALUE fullscreen)
 {
 	char *c_title = StringValuePtr(title);
 	unsigned int c_width = FIX2INT(width);
 	unsigned int c_height = FIX2INT(height);
-	int c_change_mode = RTEST(change_mode);
 	int c_fullscreen = RTEST(fullscreen);
-	float c_target_refresh = NUM2DBL(target_refresh);
-	float c_target_refresh_range = NUM2DBL(target_refresh_range);
 
-	int ret = create_window(c_title, &c_width, &c_height, c_change_mode, c_fullscreen, c_target_refresh, c_target_refresh_range);
+	int ret = create_window(c_title, &c_width, &c_height, c_fullscreen);
 
 	if (ret) {
 		rb_raise(rb_eRuntimeError, "Unable to create the application window");
@@ -777,7 +743,7 @@ void Init_fast_gl(void)
 	VALUE vis = rb_define_module_under(mb, "Vis");
 	VALUE fast_gl = rb_define_module_under(vis, "FastGL");
 
-	rb_define_module_function(fast_gl, "create_window", ruby_create_window, 7);
+	rb_define_module_function(fast_gl, "create_window", ruby_create_window, 4);
 	rb_define_module_function(fast_gl, "kill_window", ruby_kill_window, 0);
 	rb_define_module_function(fast_gl, "raise_window", ruby_raise_window, 0);
 	rb_define_module_function(fast_gl, "lower_window", ruby_lower_window, 0);
