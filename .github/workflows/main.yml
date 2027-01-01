@@ -28,6 +28,8 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      - name: Install libraries
+        run: apt-get install libgl-dev libglu-dev libglx-dev xorg-dev
       - name: Compile extensions
         run: bundle exec rake compile
       - name: Run the default Rake task
