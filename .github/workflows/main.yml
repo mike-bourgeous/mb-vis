@@ -29,11 +29,11 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - name: Install libraries
-        run: sudo apt-get update && sudo apt-get install -y libgl-dev libglu-dev libglx-dev xorg-dev
+        run: sudo apt-get update && sudo apt-get install -y libgl-dev libglu-dev libglx-dev xorg-dev xvfb libgl1-mesa-dri
       - name: Compile extensions
         run: bundle exec rake compile
       - name: Run the default Rake task
-        run: bundle exec rake
+        run: xvfb-run -a bundle exec rake
       - name: Install from Git with Bundler, as in the README, and load it
         run: |
           mkdir "$RUNNER_TEMP/install" && cd "$RUNNER_TEMP/install"

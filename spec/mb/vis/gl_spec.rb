@@ -1,6 +1,22 @@
 # frozen_string_literal: true
 
 RSpec.describe(MB::Vis::GL) do
+  # Use xvfb-run to run this without a display
+  context 'with a display', skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is not set' do
+    after { described_class.close }
+
+    it 'can swap buffers after opening a window' do
+      described_class.open('mb-vis spec', width: 320, height: 240)
+      expect(described_class.swap).to be_an(Integer)
+    end
+
+    it 'can reopen a window after closing it' do
+      described_class.open('mb-vis spec', width: 320, height: 240)
+      described_class.close
+      expect { described_class.open('mb-vis spec', width: 320, height: 240) }.not_to raise_error
+    end
+  end
+
   describe '.close' do
     it 'raises an error if the window does not yet exist' do
       expect { described_class.close }.to raise_error(/not yet/)
