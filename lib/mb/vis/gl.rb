@@ -86,9 +86,11 @@ module MB
       #          everything from FastGL.push (e.g. the end of a recording).
       def stop(drain: 0)
         self.drain(drain)
-        @thread&.kill&.join
+        thread = @thread
+        thread&.kill&.join
       ensure
-        @thread = nil
+        # Another thread might have opened a new window by now
+        @thread = nil if @thread.equal?(thread)
       end
 
       # Waits up to +timeout+ seconds for the window to handle everything from
@@ -101,9 +103,10 @@ module MB
       # Waits for the user to close the window opened by #start, e.g. at the end
       # of a script.
       def wait
-        @thread&.join
+        thread = @thread
+        thread&.join
       ensure
-        @thread = nil unless running?
+        @thread = nil if @thread.equal?(thread) && !running?
       end
 
       def now

@@ -99,6 +99,23 @@ RSpec.describe(MB::Vis::GL) do
       expect { Timeout.timeout(5) { described_class.wait } }.to change(MB::Vis::FastGL, :open?).from(true).to(false)
     end
 
+    # Calls stop in another thread, which finishes some time after the window closes
+    def stop_slowly
+      allow(described_class.instance_variable_get(:@thread)).to receive(:join).and_wrap_original do |join|
+        join.call
+        sleep 0.3 unless Thread.current == Thread.main
+      end
+      Thread.new { described_class.stop }
+    end
+
+    it 'keeps a new window that opens while another thread is still in stop' do
+      start
+      stopper = stop_slowly
+      described_class.wait
+      start
+      expect { stopper.join }.not_to change(described_class, :running?).from(true)
+    end
+
     it 'can stop while waiting for a locked frame' do
       start
       MB::Vis::FastGL.push('LOCK_FRAMES')
