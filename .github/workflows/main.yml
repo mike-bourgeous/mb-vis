@@ -34,3 +34,11 @@ jobs:
         run: bundle exec rake compile
       - name: Run the default Rake task
         run: bundle exec rake
+      - name: Install from Git with Bundler, as in the README, and load it
+        run: |
+          mkdir "$RUNNER_TEMP/install" && cd "$RUNNER_TEMP/install"
+          echo "source 'https://rubygems.org'
+          gem 'mb-util', github: 'mike-bourgeous/mb-util'
+          gem 'mb-vis', git: 'file://$GITHUB_WORKSPACE'" > Gemfile
+          bundle install
+          bundle exec ruby -e 'require "mb/vis"; MB::Vis::FastGL'

@@ -7,7 +7,7 @@ GIT
 PATH
   remote: .
   specs:
-    mb-vis (0.0.0.usegit)
+    mb-vis (0.0.1.usegit)
       mb-util (>= 0.1.29.usegit)
 
 GEM
@@ -114,7 +114,7 @@ CHECKSUMS
   language_server-protocol (3.17.0.6) sha256=5ef2c0c138f8267e1bc631d3328347d354f96724b0af22f2c79516120443b7f0
   lint_roller (1.1.0) sha256=2c0c845b632a7d172cb849cc90c1bce937a28c5c8ccccb50dfd46a485003cc87
   mb-util (0.1.29.usegit)
-  mb-vis (0.0.0.usegit)
+  mb-vis (0.0.1.usegit)
   method_source (1.1.0) sha256=181301c9c45b731b4769bc81e8860e72f9161ad7d66dd99103c9ab84f560f5c5
   parallel (2.3.1) sha256=3cec4d2f5dadff562e50599f1f36cab8742e14c346bfc6404fbf645369532bca
   parser (3.3.14.0) sha256=62f8f76af7b919425ee2d811880e9dcb8011ab40bfd59970dfb583141697e58f

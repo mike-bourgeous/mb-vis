@@ -10,9 +10,10 @@ thickness.
 
 ## Installation
 
-Add the Git source to the application's Gemfile:
+Add the Git sources to the application's Gemfile:
 
 ```ruby
+gem 'mb-util', github: 'mike-bourgeous/mb-util'
 gem 'mb-vis', github: 'mike-bourgeous/mb-vis'
 ```
 

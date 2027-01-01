@@ -2,8 +2,8 @@
 
 require_relative 'vis/version'
 
-# Extensions
-require_relative 'vis/fast_gl'
+# Extensions (not require_relative: RubyGems may install them outside of lib/)
+require 'mb/vis/fast_gl'
 
 require_relative 'vis/gl'
 
