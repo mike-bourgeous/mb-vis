@@ -841,7 +841,7 @@ void vis_set_dataset_offset(struct dataset *data, int incr, float x, float y, fl
 {
 	DSET_LOCK_WRITE(data);
 
-	data->off_incr = incr;
+	data->off_incr = MAX_NUM(1, incr); // used as a divisor
 	data->xoff = x;
 	data->yoff = y;
 	data->zoff = z;
@@ -997,7 +997,7 @@ void vis_move_dataset(struct dataset *data, int relative, float x, float y, floa
 	if (relative) {
 		x += data->x;
 		y += data->y;
-		z += data->z;
+		z -= data->z; // stored with the opposite sign; see below
 	}
 
 	data->x = x;
@@ -1440,13 +1440,13 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 			struct vis_mat4 mv;
 			glGetFloatv(GL_MODELVIEW_MATRIX, mv.v);
 			INFO_OUT("\e[1;38;5;24mDataset %d modelview matrix:\e[22m\n", data->id);
-			vis_mat_print(stdout, mv);
-			printf("\e[0m");
+			vis_mat_print(stderr, mv);
+			fprintf(stderr, "\e[0m");
 		}
 
 		INFO_OUT("\e[1;38;5;26mDataset %d computed matrix:\e[22m\n", data->id);
-		vis_mat_print(stdout, vis_dataset_transform_unlocked(data));
-		printf("\e[0m");
+		vis_mat_print(stderr, vis_dataset_transform_unlocked(data));
+		fprintf(stderr, "\e[0m");
 
 		data->debug_next = 0;
 	}
