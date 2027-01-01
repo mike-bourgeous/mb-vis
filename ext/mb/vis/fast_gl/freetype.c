@@ -94,7 +94,10 @@ static int render_glyph(FT_Face face, unsigned char character, int pxheight, glh
 	int tex_w = next_power_of_two(w);
 	int tex_h = next_power_of_two(h);
 
-	unsigned char *pixels = calloc(tex_w, tex_h);
+	// Brightness and alpha for each pixel.  Pixels outside of the character's
+	// bitmap stay black, as in glhtui, so filtering darkens the edges of
+	// letters a little, which makes them look sharper.
+	unsigned char *pixels = calloc((size_t)tex_w * tex_h, 2);
 	if (pixels == NULL) {
 		ERRNO_OUT("Error allocating memory for character 0x%02x", (unsigned int)character);
 		return -1;
@@ -109,7 +112,9 @@ static int render_glyph(FT_Face face, unsigned char character, int pxheight, glh
 		for (int col = 0; col < (int)bitmap->width; col++) {
 			int x = slot->bitmap_left + col;
 			if (x >= 0 && x < tex_w) {
-				pixels[y * tex_w + x] = bitmap->buffer[row * bitmap->pitch + col];
+				unsigned char *pixel = &pixels[(y * tex_w + x) * 2];
+				pixel[0] = 255;
+				pixel[1] = bitmap->buffer[row * bitmap->pitch + col];
 			}
 		}
 	}
@@ -123,7 +128,7 @@ static int render_glyph(FT_Face face, unsigned char character, int pxheight, glh
 
 	glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA8, tex_w, tex_h, 0, GL_ALPHA, GL_UNSIGNED_BYTE, pixels);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE8_ALPHA8, tex_w, tex_h, 0, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, pixels);
 	glPopClientAttrib();
 
 	free(pixels);
