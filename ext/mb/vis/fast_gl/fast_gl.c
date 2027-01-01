@@ -310,6 +310,20 @@ static int check_gl_errors(const char *msg)
 }
 
 
+// Turns vsync on or off, if the driver allows it.  Calling glXSwapIntervalSGI
+// without driver support causes an X error, which ends the process.
+static void set_vsync(int enable)
+{
+	const char *extensions = glXQueryExtensionsString(gl_win.dpy, gl_win.screen);
+
+	if (!extensions || !gluCheckExtension((const GLubyte *)"GLX_SGI_swap_control", (const GLubyte *)extensions)) {
+		WARNING_OUT("Can't control vsync; GLX_SGI_swap_control is not supported.\n");
+		return;
+	}
+
+	glXSwapIntervalSGI(enable ? 1 : 0);
+}
+
 /* OpenGL initialization function (returns nonzero on error) */
 static int init_gl(int enable_srgb, int enable_vsync)
 {
@@ -344,7 +358,7 @@ static int init_gl(int enable_srgb, int enable_vsync)
 
 	glFlush();
 
-	glXSwapIntervalSGI(enable_vsync ? 1 : 0);
+	set_vsync(enable_vsync);
 
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	swap_buffers_sync();
