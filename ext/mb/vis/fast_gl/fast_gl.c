@@ -4,6 +4,8 @@
  * Copied from a personal project called glhtui, which in turn was loosely
  * based on the glx OpenGL initialization code from the Neon-Helium game
  * development tutorials.
+ *
+ * Only one window may exist per instance of the program.
  */
 
 #include <ruby.h>
@@ -322,7 +324,7 @@ static void init_gl(int enable_srgb, int enable_vsync)
 
 	int clip_planes;
 	glGetIntegerv(GL_MAX_CLIP_PLANES, &clip_planes);
-	printf("OpenGL supports %d clip planes\n", clip_planes);
+	INFO_OUT("OpenGL supports %d clip planes\n", clip_planes);
 
 	check_gl_errors("Init");
 }
@@ -665,11 +667,51 @@ static void swap_buffers(void)
 	glXSwapBuffers(gl_win.dpy, gl_win.win);
 }
 
+/*
+ * Creates an OpenGL window (call this *before* calling init_gl).
+ */
+static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE title, VALUE width, VALUE height, VALUE change_mode, VALUE fullscreen, VALUE target_refresh, VALUE target_refresh_range)
+{
+	char *c_title = StringValuePtr(title);
+	unsigned int c_width = FIX2INT(width);
+	unsigned int c_height = FIX2INT(height);
+	_Bool c_change_mode = RTEST(change_mode);
+	_Bool c_fullscreen = RTEST(fullscreen);
+	float c_target_refresh = NUM2DBL(target_refresh);
+	float c_target_refresh_range = NUM2DBL(target_refresh_range);
+
+	create_window(c_title, &c_width, &c_height, c_change_mode, c_fullscreen, c_target_refresh, c_target_refresh_range);
+
+	return rb_ary_new3(2, INT2FIX(c_width), INT2FIX(c_height));
+}
+
+/*
+ * Initializes OpenGL with srgb on/off and vsync on/off (call after calling create_window).
+ */
+static VALUE ruby_init_gl(__attribute__((__unused__)) VALUE self, VALUE srgb, VALUE vsync)
+{
+	init_gl(RTEST(srgb), RTEST(vsync));
+
+	return Qnil;
+}
+
+
 void Init_fast_gl(void)
 {
 	VALUE mb = rb_define_module("MB");
 	VALUE vis = rb_define_module_under(mb, "Vis");
 	VALUE fast_gl = rb_define_module_under(vis, "FastGL");
+
+	rb_define_module_function(fast_gl, "create_window", ruby_create_window, 7);
+	rb_define_module_function(fast_gl, "init_gl", ruby_init_gl, 2);
+	
+	// Silence unused function warnings while we build out the Ruby interfaces
+	(void)&swap_buffers;
+	(void)&disable_resizing;
+	(void)&kill_window;
+	(void)&set_borderless;
+	(void)&lower_window;
+	(void)&raise_window;
 
 	RB_GC_GUARD(fast_gl); // TODO: remove when fast_gl is used
 }
