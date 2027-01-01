@@ -302,8 +302,8 @@ static int find_subset(struct dataset *data, ssize_t *start, ssize_t *end)
 	// subsets (-1 length) that start before 0
 	if (vis_dataset_subset_enabled(data)) {
 		*start = MIN_NUM(data->subset_start, last);
-		if (data->subset_length >= 0) {
-			*end = MIN_NUM(last, *start + data->subset_length - 1);
+		if (data->subset_length >= 0 && data->subset_length <= last - *start) {
+			*end = *start + data->subset_length - 1;
 		}
 	}
 

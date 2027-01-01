@@ -102,6 +102,24 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
       expect(settings[:parent]).to be_nil
     end
 
+    it 'ignores a parent that already belongs to the dataset' do
+      dataset.update(parent: 3)
+      MB::Vis.dataset(3).update(parent: 1)
+      expect(settings(3)[:parent]).to be_nil
+    end
+
+    it 'accepts no parent for datasets that cannot have one' do
+      expect(MB::Vis.dataset(0).update(parent: nil)).to be(true)
+    end
+
+    it 'recovers from a scale that became infinite' do
+      dataset.update(scale: [1e30, 1, 1], resize: [1e30, 1, 1], jump: true)
+      dataset.state
+      dataset.update(scale: [1, 1, 1])
+      sleep 0.3
+      expect(dataset.state[:shown][:scale]).to eq([1, 1, 1])
+    end
+
     it 'can skip the animation for some changes' do
       dataset.update(position: [5, 0, 0], rotation: [0, 90, 0], jump: :rotation)
       expect(dataset.state[:shown]).to include(rotation: [0, 90, 0], position: [be < 5, 0, 0])
@@ -139,6 +157,8 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
       'an unknown color mode' => { color: 8 },
       'too few coordinates' => { position: [1, 2] },
       'NaN' => { scale: [1, 1, Float::NAN] },
+      'a number that is too big' => { position: [1e39, 0, 0] },
+      'a negative subset length' => { subset: [0, -7] },
       'false for an action' => { clear: false },
       'a negative count' => { remove_first: -1 },
       'points with the wrong shape' => { points: [[1, 2, 3]] },
@@ -236,6 +256,11 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
       dataset.points = points(1)
       dataset.prepend(Numo::SFloat.ones(100_000, 8))
       expect(dataset.state[:points][100_000, true]).to eq(points(1)[0, true])
+    end
+
+    it "doesn't use more memory each time it is reset" do
+      300.times { dataset.update(reset: true, points: points(1)) }
+      expect(shown).to eq([1])
     end
 
     it 'accepts views of other arrays' do

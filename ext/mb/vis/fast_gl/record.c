@@ -343,15 +343,16 @@ static void write_png(void)
 // before swapping buffers.
 void capture_frame(void)
 {
-	if (recording_active()) {
-		record_next_frame();
-	}
-
+	// First, because the window's size can change when a recording ends
 	if (save_png) {
 		write_png();
 
 		if (save_png > 0) {
 			save_png = 0;
 		}
+	}
+
+	if (recording_active()) {
+		record_next_frame();
 	}
 }

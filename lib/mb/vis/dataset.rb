@@ -27,11 +27,13 @@ module MB
       # :points - An NArray to replace all points; see FastGL.push.  Keeps
       #           labels and everything else.
       # :parent - The ID of a dataset (or a Dataset) to move along with, or nil.
+      #           Ignored, with a message, if it already belongs to this one.
       # :visible - From 0 (or false) to 1 (or true).
       # :position, :scale, :rotation, :pre_rotation - Arrays of x, y, and z.
       #           Rotations are in degrees; :pre_rotation is done before scaling.
       # :draw - :points, :lines, :triangles, :triangle_fan, :quads, or :default.
-      # :thickness - The size of points and lines, in pixels.
+      # :thickness - The width of lines in pixels, rounded down.  Points are 2
+      #              pixels larger.
       # :stipple - True for dashed lines.
       # :color - :normal, :hue, :fade, :hue_fade, or :alpha (normal blending,
       #          instead of adding colors together).
@@ -61,7 +63,9 @@ module MB
       # :jump - True to skip the animation for earlier changes, or one or more of
       #         :visible, :position, :scale, :rotation, and :pre_rotation.
       # :home - True to remove the position, scale, and rotations.
-      # :clear - True to remove points, labels, and the subset.
+      # :clear - True to remove points, labels, and the subset and vectors, and
+      #          reset :stipple, :color, :depth, and :clear_depth.  To keep
+      #          those, replace :points with an array without any rows.
       # :reset - True to go back to the animation for datasets without points.
       # :destroy - True to remove the dataset.  Later changes will create it again.
       #
@@ -115,7 +119,8 @@ module MB
         update(visible: false)
       end
 
-      # Removes points, labels, and the subset.
+      # Removes points and labels, and resets some settings.  See :clear in
+      # #update.
       def clear
         update(clear: true)
       end

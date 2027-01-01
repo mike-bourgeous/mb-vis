@@ -372,6 +372,7 @@ void vis_reset_dataset(struct dataset *data)
 
 	free(data->points);
 	data->points = NULL;
+	data->num_points = 0;
 
 	nl_fifo_destroy(data->labels);
 	data->labels = NULL;
@@ -543,7 +544,6 @@ void vis_add_label(struct dataset *data, struct label *label)
 }
 
 // Copies points and labels from the source dataset to the destination dataset.
-// Obtains a read lock on src and a write lock on dest.
 //
 // This is useful e.g. in preparation for an "in-place" (not really in-place
 // because of the copy) dataset modification command.
@@ -894,7 +894,6 @@ void vis_reset_dataset_transform(struct dataset *data)
 // TODO: Cleaner way of unrotating labels?
 // FIXME: this can't undo degenerate scaling/rotation
 // FIXME: scaling distorts pre-rotation, so labels get heavily skewed
-// Call while dataset is locked
 void vis_unapply_dataset_scalerot(struct dataset *data, int scale, int rot)
 {
 	if (rot) {
@@ -1260,6 +1259,12 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 
 static inline void smooth_rotation(float *orig, float *smooth)
 {
+	// Infinity and NaN would never go away
+	if (!isfinite(*smooth)) {
+		*smooth = *orig;
+		return;
+	}
+
 	// Angles are clamped to [-180,180) at input, so we only need
 	// to ensure that the prior angle is within 180 degrees of any
 	// new angle.  This is done by adding or subtracting 360.0 in
@@ -1278,8 +1283,8 @@ static inline void smooth_rotation(float *orig, float *smooth)
 #define smooth_scalar(orig, smooth) smooth_scalar_(orig, smooth, __FILE__, __LINE__, __func__)
 static inline void smooth_scalar_(float *orig, float *smooth, const char *file, const size_t line, const char *func)
 {
-	if (isnan(*smooth) || isnan(*orig)) {
-		ERROR_OUT("\e[33mSmoothed a NaN (orig=%f smooth=%f) at %s:%zu/%s!\e[0m\n", *orig, *smooth, file, line, func);
+	if (!isfinite(*smooth) || !isfinite(*orig)) {
+		ERROR_OUT("\e[33mSmoothed a number that isn't finite (orig=%f smooth=%f) at %s:%zu/%s!\e[0m\n", *orig, *smooth, file, line, func);
 		*smooth = *orig;
 	} else {
 		*smooth = *smooth * DATASET_SMOOTH_FACTOR + *orig * (1.0 - DATASET_SMOOTH_FACTOR);

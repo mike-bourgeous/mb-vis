@@ -114,9 +114,19 @@ static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE ti
 	return Qnil;
 }
 
+// Does nothing if the visualization wasn't started.
+static void stop_visualization(void)
+{
+	if (vis_state.datasets) {
+		finish_recording();
+		vis_cleanup();
+	}
+}
+
 static VALUE ruby_kill_window(__attribute__((__unused__)) VALUE self)
 {
 	require_window("close the window");
+	stop_visualization(); // This uses OpenGL, so it can't outlive the window
 	window_close();
 	return Qnil;
 }
@@ -213,8 +223,9 @@ static void draw_frame(void)
 	capture_frame();
 }
 
-// Shows the previous frame again if the window lost it, e.g. after resizing, for
-// use while waiting for the next frame.
+// Draws the window again if it lost its contents, e.g. after resizing, for use
+// while waiting for the next frame.  This includes any changes that were already
+// made for the next frame.
 void redraw_if_needed(void)
 {
 	if (gl_win.needs_redraw) {
@@ -301,8 +312,7 @@ static VALUE ruby_vis_cleanup(__attribute__((__unused__)) VALUE self)
 {
 	if (vis_state.datasets) {
 		require_window("stop the visualization");
-		finish_recording();
-		vis_cleanup();
+		stop_visualization();
 	}
 
 	return Qnil;

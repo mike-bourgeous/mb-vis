@@ -106,11 +106,11 @@ struct dataset_change {
 
 static float read_number(VALUE value, const char *name)
 {
-	double d = NUM2DBL(value);
-	if (!isfinite(d)) {
-		rb_raise(rb_eArgError, "%s must be finite (got %"PRIsVALUE")", name, value);
+	float f = NUM2DBL(value); // Numbers that are too big for a float become infinite
+	if (!isfinite(f)) {
+		rb_raise(rb_eArgError, "%s must be finite, and fit in a float (got %"PRIsVALUE")", name, value);
 	}
-	return d;
+	return f;
 }
 
 static void read_xyz(struct dataset_change *c, VALUE value, const char *name)
@@ -198,8 +198,12 @@ static void read_jump(struct dataset_change *c, VALUE value, const char *name)
 
 static void read_parent(struct dataset_change *c, VALUE value, const char *name)
 {
-	c->option = NIL_P(value) ? 0 : NUM2INT(value);
-	if (c->option == c->id || c->option < 0 || (c->option == 0 && !NIL_P(value))) {
+	if (NIL_P(value)) {
+		return; // No parent is allowed for any dataset
+	}
+
+	c->option = NUM2INT(value);
+	if (c->option == c->id || c->option <= 0) {
 		rb_raise(rb_eArgError, "Dataset %d can't be the parent of dataset %d", c->option, c->id);
 	}
 	if (c->id <= 0) {
@@ -223,6 +227,11 @@ static void read_subset(struct dataset_change *c, VALUE value, const char *name)
 	c->start = NUM2SSIZET(RARRAY_AREF(array, 0));
 	if (!NIL_P(RARRAY_AREF(array, 1))) {
 		c->length = NUM2SSIZET(RARRAY_AREF(array, 1));
+	}
+
+	// FastGL.state returns -1 for the rest of the points
+	if (c->length < -1) {
+		rb_raise(rb_eArgError, "%s can't have a negative length (got %zd)", name, c->length);
 	}
 }
 
@@ -423,10 +432,27 @@ static void apply_home(struct dataset *data, const struct dataset_change *c)
 
 static void apply_parent(struct dataset *data, const struct dataset_change *c)
 {
-	struct dataset *parent = c->option ? vis_find_or_create_dataset(c->option) : NULL;
-	if (parent || !c->option) {
-		vis_set_dataset_parent(data, parent);
+	if (!c->option) {
+		if (data->parent) {
+			vis_set_dataset_parent(data, NULL);
+		}
+		return;
 	}
+
+	struct dataset *parent = vis_find_or_create_dataset(c->option);
+	if (!parent) {
+		return;
+	}
+
+	// Datasets in a loop would never be drawn
+	for (struct dataset *d = parent; d; d = d->parent) {
+		if (d == data) {
+			ERROR_OUT("Dataset %d can't be the parent of dataset %d, which it already belongs to\n", parent->id, data->id);
+			return;
+		}
+	}
+
+	vis_set_dataset_parent(data, parent);
 }
 
 static void apply_visible(struct dataset *data, const struct dataset_change *c)

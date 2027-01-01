@@ -100,7 +100,7 @@ static int copy_dataset_points(struct dataset *data, struct dataset_copy *copy)
 			const struct datapoint *p = &point->p;
 			out[0] = p->x;
 			out[1] = p->y;
-			out[2] = 0.0f - p->z; // See add_points
+			out[2] = 0.0f - p->z; // See write_points
 			out[3] = p->r;
 			out[4] = p->g;
 			out[5] = p->b;
