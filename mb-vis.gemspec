@@ -35,6 +35,7 @@ Gem::Specification.new do |spec|
   # spec.add_dependency "example-gem", ">= 1.0"
 
   spec.add_dependency 'mb-util', '>= 0.1.29.usegit'
+  spec.add_dependency 'numo-narray-alt', '~> 0.10.5'
 
   # Rake
   spec.add_development_dependency 'rake', '>= 13.0'

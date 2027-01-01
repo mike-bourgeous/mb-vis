@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'numo/narray' # the extension uses its C functions
+
 require_relative 'vis/version'
 
 # Extensions (not require_relative: RubyGems may install them outside of lib/)

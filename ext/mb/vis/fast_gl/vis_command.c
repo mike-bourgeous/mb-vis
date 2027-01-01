@@ -42,6 +42,25 @@ static void add_datapoint(char *line)
 	vis_state.new_data.num_valid_points++;
 }
 
+// Add an array of points to the dataset
+static void add_points(const struct datapoint *points, size_t count)
+{
+	if (vis_grow_dataset(&vis_state.new_data, count)) {
+		ERROR_OUT("Error allocating memory for %zu points\n", count);
+		return;
+	}
+
+	// This can't be a single memcpy because datapoint is just one element of a larger union
+	struct point *p = &vis_state.new_data.points[vis_state.new_data.num_valid_points];
+	for (size_t i = 0; i < count; i++, p++) {
+		p->p = points[i];
+		p->p.z = -p->p.z; // data uses positive Z, viewport is set up to use negative Z
+		p->point_type = POINT_DATA;
+	}
+
+	vis_state.new_data.num_valid_points += count;
+}
+
 // Add binary data to the dataset (this is maybe slightly fragile)
 static void add_binary_data(char *line)
 {
@@ -56,12 +75,6 @@ static void add_binary_data(char *line)
 
 	DEBUG_OUT("Adding %zu binary data points (%zu bytes)\n", numpoints, sizeof(struct datapoint) * numpoints);
 
-	if (vis_grow_dataset(&vis_state.new_data, numpoints)) {
-		ERROR_OUT("Error allocating memory for binary data read of %zu points\n", numpoints);
-		goto error;
-	}
-
-	// Can't read into the core data structure because datapoint is just one element of a larger union
 	tmpbuf = calloc(numpoints, sizeof(struct datapoint));
 	if (tmpbuf == NULL) {
 		ERRNO_OUT("Error allocating temporary datapoint buffer for binary read of %zu points\n", numpoints);
@@ -109,24 +122,7 @@ static void add_binary_data(char *line)
 	size_t totalpoints = totalbytes / sizeof(struct datapoint);
 	DEBUG_OUT("Received %zu binary points of %zu expected\n", totalpoints, numpoints);
 
-	size_t i;
-	struct point *p;
-	for(i = 0, p = &vis_state.new_data.points[vis_state.new_data.num_valid_points]; i < totalpoints; i++, p++) {
-		memcpy(&p->p, &tmpbuf[i], sizeof(struct datapoint));
-		p->p.z = -p->p.z; // data uses positive Z, viewport is set up to use negative Z
-
-#ifdef DEBUG_DATA
-		DEBUG_OUT("Binary %sconnected point %zu XYZ %.3f, %.3f, %.3f RGBA %.2f, %.2f, %.2f, %.2f OZ %.3f\n",
-				p->p.disconnect ? "dis" : "", i,
-				p->p.x, p->p.y, p->p.z,
-				p->p.r, p->p.g, p->p.b, p->p.a,
-				tmpbuf[i].z);
-#endif /* DEBUG_DATA */
-
-		p->point_type = POINT_DATA;
-	}
-
-	vis_state.new_data.num_valid_points += totalpoints;
+	add_points(tmpbuf, totalpoints);
 
 error:
 	free(tmpbuf);
@@ -1045,6 +1041,205 @@ static void vis_dataset_command(char *line)
 	free(args);
 }
 
+/*
+ * Runs one command, which must end with a newline.  Returns 0 if a frame should
+ * be drawn before running more commands.
+ */
+static int run_command(char *line, ssize_t linelen)
+{
+	int keep_reading = 1;
+	char *command = NULL, *args = NULL;
+
+	if(!nl_strstart(line, "#")) {
+		// Comment
+		DEBUG_OUT("Comment line: '%s'\n", line);
+	} else if(line[0] == 0 || line[0] == '\r' || line[0] == '\n') {
+		// Blank line to ignore
+	} else {
+		if (sscanf(line, "%ms %m[^\r\n]\n", &command, &args) < 1) {
+			ERROR_OUT("Invalid command line (or other error reading line): '%s'\n", line);
+		}
+
+		if (command == NULL) {
+			command = strdup("");
+			if (command == NULL) {
+				ERRNO_OUT("Error duplicating empty string for command");
+				free(args);
+				return 1;
+			}
+		}
+
+		if(!strcmp(line, "CLEAR\n")) {
+			vis_clear_dataset(&vis_state.new_data);
+		} else if(!strcmp(line, "RESET\n")) {
+			// Clear data and go back to empty state animation
+			// TODO this should probably be in a globally accessible shared reset function
+			INFO_OUT("Clearing visualization data\n");
+			vis_reset_dataset(&vis_state.current_data);
+			vis_reset_dataset(&vis_state.new_data);
+			vis_clear_dataset(&vis_state.overlay);
+			vis_set_dataset_axes(&vis_state.overlay, &(struct axes){.mode = AXES_NONE});
+			vis_set_dataset_grid(&vis_state.overlay, &(struct grid){.mode = GRID_NONE}, 0);
+			vis_reset_dataset_transform(&vis_state.current_data);
+			vis_reset_dataset_transform(&vis_state.new_data);
+			vis_reset_dataset_transform(&vis_state.overlay);
+			vis_set_dataset_draw_mode(&vis_state.current_data, DRAW_DEFAULT);
+			vis_set_dataset_draw_mode(&vis_state.overlay, DRAW_DEFAULT);
+			vis_clear_datasets();
+		} else if(!strcmp(line, "LOCK_FRAMES\n")) {
+			INFO_OUT("Switching to frame-locked mode (one frame drawn per dataset)\n");
+			vis_state.lock_frames = 1;
+		} else if(!strcmp(line, "UNLOCK_FRAMES\n")) {
+			INFO_OUT("Disabling frame-locked mode\n");
+			vis_state.lock_frames = 0;
+		} else if(!strcmp(line, "FRAME\n")) {
+			// Render one frame (for use in lock_frames mode)
+			if(vis_state.read_enabled < 0) {
+				vis_state.read_enabled++;
+			}
+
+			keep_reading = 0;
+		} else if (!nl_strstart(line, "DELAY ")) {
+			// Render N frames without reading new data (maximum of 2400 frames, ~20-40s)
+			vis_state.frame_delay = MIN_NUM(MAX_NUM(0, atoi(line + 6)), 2400);
+			keep_reading = 0;
+		} else if(!nl_strstart(line, "FOV ")) {
+			// FIXME: this seems to be setting FOV to twice the given value (FOV 90 causes image to flip)
+			// Only save what the command set, so .orig doesn't include changes made
+			// by the user.  TODO: the ideal would be to have separate command and UI
+			// cameras which get added
+			vis_set_camera_fov(&vis_state.camera, atof(line + 4));
+			vis_state.camera.orig.fov = vis_state.camera.input.fov;
+		} else if(!nl_strstart(line, "CAMERA ")) {
+			set_camera(line);
+		} else if(!nl_strstart(line, "SPIN ")) {
+			spin_camera(line);
+		} else if(!nl_strstart(line, "ZOOM ")) {
+			vis_set_camera_zoom(&vis_state.camera, -atof(line + 5));
+			vis_state.camera.orig.zoom = vis_state.camera.input.zoom;
+		} else if(!strcmp(line, "HOME\n")) {
+			vis_reset_camera(&vis_state.camera);
+		} else if(!nl_strstart(line, "RECORD ")) {
+			// Start recording to the given file or fifo under /tmp/
+			char *filename = line + 7;
+			if (nl_strstart(filename, "/tmp/")) {
+				ERROR_OUT("Recording filename must start with /tmp/\n");
+			} else if (strstr(filename, "..")) {
+				ERROR_OUT("Recording filename must not contain '..'\n");
+			} else {
+				if (!nl_strend(filename, "\n")) {
+					// Remove the trailing newline
+					filename[strlen(filename) - 1] = 0;
+				}
+				INFO_OUT("Recording to '%s'\n", filename);
+				start_recording(filename);
+			}
+		} else if(!strcmp(line, "END_RECORDING\n")) {
+			INFO_OUT("Stopping recording.\n");
+			end_recording();
+		} else if(!strcmp(line, "PNG\n")) {
+			INFO_OUT("Saving one PNG image.\n");
+			save_next_png();
+		} else if(!nl_strstart(line, "DATASET ")) {
+			vis_dataset_command(line + 8);
+		} else if(!strcmp(line, "DEBUG\n")) {
+			INFO_OUT("\e[35m====== DEBUG INFO ======\e[0m\n\n\n");
+			struct dataset *d;
+			const struct nl_fifo_element *iter = NULL;
+			while((d = nl_fifo_next(vis_state.datasets, &iter))) {
+				vis_debug_dataset(d, 1, 1);
+			}
+			INFO_OUT("\e[35m====== END DEBUG INFO ======\e[0m\n\n\n");
+		} else if(!nl_strstart(line, "BEGIN ") || !strcmp(line, "BEGIN\n")) {
+			// Start a new legacy data set (TODO: remove this when all code has been converted to use DATASET command)
+			DEBUG_OUT("Starting new dataset (ignoring size)\n");
+			swap_data_buffers();
+
+			if(vis_state.read_enabled < 0) {
+				vis_state.read_enabled++;
+			}
+
+			// Break to draw at least one frame per dataset (TODO: only in frame-locked mode?)
+			keep_reading = 0;
+		} else if(!nl_strstart(line, "GRID ")) {
+			// Add another grid as a datapoint
+			add_grid(line + 5);
+		} else if(!nl_strstart(line, "AXES ")) {
+			// Add another set of axes as a datapoint
+			add_axes(line + 5);
+		} else if (!strcmp(command, "DRAW")) {
+			// Change global default drawing mode (user can change this with XK_M, see event.c)
+			global_draw_mode(args);
+		} else if(!strcmp(command, "BREAK")) {
+			// Starts a new subset of data using the current drawing mode
+			add_break(DRAW_CURRENT, args);
+		} else if(!strcmp(command, "NEXT")) {
+			// Starts a new subset of data using the default drawing mode
+			add_break(DRAW_DEFAULT, args);
+		} else if(!strcmp(command, "POINTS")) {
+			// Starts a new subset of data using points
+			add_break(DRAW_POINTS, args);
+		} else if(!strcmp(command, "LINES")) {
+			// Starts a new subset of data using line strips
+			add_break(DRAW_LINES, args);
+		} else if(command && !strcmp(command, "TRIANGLES")) {
+			// Starts a new subset of data using triangle strips
+			add_break(DRAW_TRIANGLES, args);
+		} else if(command && !strcmp(command, "TRIANGLE_FAN")) {
+			// Starts a new subset of data using triangle fans
+			add_break(DRAW_FAN, args);
+		} else if(command && !strcmp(command, "QUADS")) {
+			// Starts a new subset of data using quad strips
+			add_break(DRAW_QUADS, args);
+		} else if(!nl_strstart(line, "LABEL ")) {
+			// Add a labeled point
+			add_label(LABEL_XYZ, line + 6);
+		} else if(!nl_strstart(line, "LABEL_INDEX ")) {
+			// Add a labeled absolute indexed data point
+			add_label(LABEL_INDEX, line + 12);
+		} else if(!nl_strstart(line, "LABEL_SUBSET ")) {
+			// Add a labeled relative indexed data point
+			add_label(LABEL_SUBSET, line + 13);
+		} else if(!nl_strstart(line, "DATA ")) {
+			add_datapoint(line);
+		} else if(!nl_strstart(line, "BINDATA ")) {
+			add_binary_data(line);
+		} else if(!strcmp(line, "LOG\n") || !nl_strstart(line, "LOG ")) {
+			INFO_OUT("\e[1;33mClient log message: -----------------------------\e[22m\n\t%s\e[0m\n", line + 3);
+		} else {
+			// Don't send control characters to the terminal
+			for (ssize_t i = 0; i < linelen; i++) {
+				if (line[i] < 0x20 || line[i] > 0x7e) {
+					line[i] = '?';
+				}
+			}
+
+			ERROR_OUT("Unknown line of %zd bytes:\n'%s'\n", linelen, line);
+		}
+	}
+
+	free(command);
+	free(args);
+
+	return keep_reading;
+}
+
+// Runs a command or adds points from vis_queue.c.  Returns the same as run_command.
+static int run_queue_item(struct vis_item *item)
+{
+	int keep_reading = 1;
+
+	if (item->num_points) {
+		add_points((const struct datapoint *)item->data, item->num_points);
+	} else {
+		keep_reading = run_command(item->data, item->bytes - 1);
+	}
+
+	free(item);
+
+	return keep_reading;
+}
+
 void vis_fifo_read_loop(void)
 {
 	int frame_wait = 0;
@@ -1063,187 +1258,35 @@ void vis_fifo_read_loop(void)
 	// thread)
 	ssize_t linelen;
 	int keep_reading = 1;
-	while(keep_reading && vis_state.read_enabled && (
-				(linelen = getline(&vis_state.line, &vis_state.line_size, vis_state.readfile)) >= 0 ||
-				((errno == EAGAIN || errno == EWOULDBLOCK) && vis_state.lock_frames)
-				)
-			) {
-		char *command = NULL, *args = NULL;
-		char *line = vis_state.line;
+	// Without frame locking, leave anything added after this for the next
+	// frame, so a fast writer can't stop frames from being drawn.
+	size_t queued = vis_queue_count();
+
+	while(keep_reading && vis_state.read_enabled) {
+		if (vis_state.lock_frames || queued > 0) {
+			struct vis_item *item = vis_queue_take();
+
+			if (item) {
+				queued -= queued > 0;
+				keep_reading = run_queue_item(item);
+				continue;
+			}
+		}
+
+		errno = 0;
+		linelen = getline(&vis_state.line, &vis_state.line_size, vis_state.readfile);
+		if (linelen < 0 && !((errno == EAGAIN || errno == EWOULDBLOCK) && vis_state.lock_frames)) {
+			break;
+		}
 
 		if ((ferror(vis_state.readfile) || errno) && errno != EAGAIN && errno != EWOULDBLOCK) {
 			ERRNO_OUT("Error reading a command line");
 		}
 
-		if(!nl_strstart(line, "#")) {
-			// Comment
-			DEBUG_OUT("Comment line: '%s'\n", line);
-		} else if(line[0] == 0 || line[0] == '\r' || line[0] == '\n') {
-			// Blank line to ignore
-		} else {
-			if (sscanf(line, "%ms %m[^\r\n]\n", &command, &args) < 1) {
-				ERROR_OUT("Invalid command line (or other error reading line): '%s'\n", line);
-			}
-
-			if (command == NULL) {
-				command = strdup("");
-				if (command == NULL) {
-					ERRNO_OUT("Error duplicating empty string for command");
-					return;
-				}
-			}
-
-			if(!strcmp(line, "CLEAR\n")) {
-				vis_clear_dataset(&vis_state.new_data);
-			} else if(!strcmp(line, "RESET\n")) {
-				// Clear data and go back to empty state animation
-				// TODO this should probably be in a globally accessible shared reset function
-				INFO_OUT("Clearing visualization data\n");
-				vis_reset_dataset(&vis_state.current_data);
-				vis_reset_dataset(&vis_state.new_data);
-				vis_clear_dataset(&vis_state.overlay);
-				vis_set_dataset_axes(&vis_state.overlay, &(struct axes){.mode = AXES_NONE});
-				vis_set_dataset_grid(&vis_state.overlay, &(struct grid){.mode = GRID_NONE}, 0);
-				vis_reset_dataset_transform(&vis_state.current_data);
-				vis_reset_dataset_transform(&vis_state.new_data);
-				vis_reset_dataset_transform(&vis_state.overlay);
-				vis_set_dataset_draw_mode(&vis_state.current_data, DRAW_DEFAULT);
-				vis_set_dataset_draw_mode(&vis_state.overlay, DRAW_DEFAULT);
-				vis_clear_datasets();
-			} else if(!strcmp(line, "LOCK_FRAMES\n")) {
-				INFO_OUT("Switching to frame-locked mode (one frame drawn per dataset)\n");
-				vis_state.lock_frames = 1;
-			} else if(!strcmp(line, "UNLOCK_FRAMES\n")) {
-				INFO_OUT("Disabling frame-locked mode\n");
-				vis_state.lock_frames = 0;
-			} else if(!strcmp(line, "FRAME\n")) {
-				// Render one frame (for use in lock_frames mode)
-				if(vis_state.read_enabled < 0) {
-					vis_state.read_enabled++;
-				}
-
-				keep_reading = 0;
-			} else if (!nl_strstart(line, "DELAY ")) {
-				// Render N frames without reading new data (maximum of 2400 frames, ~20-40s)
-				vis_state.frame_delay = MIN_NUM(MAX_NUM(0, atoi(line + 6)), 2400);
-				keep_reading = 0;
-			} else if(!nl_strstart(line, "FOV ")) {
-				// FIXME: this seems to be setting FOV to twice the given value (FOV 90 causes image to flip)
-				// Only save what the command set, so .orig doesn't include changes made
-				// by the user.  TODO: the ideal would be to have separate command and UI
-				// cameras which get added
-				vis_set_camera_fov(&vis_state.camera, atof(line + 4));
-				vis_state.camera.orig.fov = vis_state.camera.input.fov;
-			} else if(!nl_strstart(line, "CAMERA ")) {
-				set_camera(line);
-			} else if(!nl_strstart(line, "SPIN ")) {
-				spin_camera(line);
-			} else if(!nl_strstart(line, "ZOOM ")) {
-				vis_set_camera_zoom(&vis_state.camera, -atof(line + 5));
-				vis_state.camera.orig.zoom = vis_state.camera.input.zoom;
-			} else if(!strcmp(line, "HOME\n")) {
-				vis_reset_camera(&vis_state.camera);
-			} else if(!nl_strstart(line, "RECORD ")) {
-				// Start recording to the given file or fifo under /tmp/
-				char *filename = line + 7;
-				if (nl_strstart(filename, "/tmp/")) {
-					ERROR_OUT("Recording filename must start with /tmp/\n");
-				} else if (strstr(filename, "..")) {
-					ERROR_OUT("Recording filename must not contain '..'\n");
-				} else {
-					if (!nl_strend(filename, "\n")) {
-						// Remove the trailing newline
-						filename[strlen(filename) - 1] = 0;
-					}
-					INFO_OUT("Recording to '%s'\n", filename);
-					start_recording(filename);
-				}
-			} else if(!strcmp(line, "END_RECORDING\n")) {
-				INFO_OUT("Stopping recording.\n");
-				end_recording();
-			} else if(!strcmp(line, "PNG\n")) {
-				INFO_OUT("Saving one PNG image.\n");
-				save_next_png();
-			} else if(!nl_strstart(line, "DATASET ")) {
-				vis_dataset_command(line + 8);
-			} else if(!strcmp(line, "DEBUG\n")) {
-				INFO_OUT("\e[35m====== DEBUG INFO ======\e[0m\n\n\n");
-				struct dataset *d;
-				const struct nl_fifo_element *iter = NULL;
-				while((d = nl_fifo_next(vis_state.datasets, &iter))) {
-					vis_debug_dataset(d, 1, 1);
-				}
-				INFO_OUT("\e[35m====== END DEBUG INFO ======\e[0m\n\n\n");
-			} else if(!nl_strstart(line, "BEGIN ") || !strcmp(line, "BEGIN\n")) {
-				// Start a new legacy data set (TODO: remove this when all code has been converted to use DATASET command)
-				DEBUG_OUT("Starting new dataset (ignoring size)\n");
-				swap_data_buffers();
-
-				if(vis_state.read_enabled < 0) {
-					vis_state.read_enabled++;
-				}
-
-				// Break to draw at least one frame per dataset (TODO: only in frame-locked mode?)
-				keep_reading = 0;
-			} else if(!nl_strstart(line, "GRID ")) {
-				// Add another grid as a datapoint
-				add_grid(line + 5);
-			} else if(!nl_strstart(line, "AXES ")) {
-				// Add another set of axes as a datapoint
-				add_axes(line + 5);
-			} else if (!strcmp(command, "DRAW")) {
-				// Change global default drawing mode (user can change this with XK_M, see event.c)
-				global_draw_mode(args);
-			} else if(!strcmp(command, "BREAK")) {
-				// Starts a new subset of data using the current drawing mode
-				add_break(DRAW_CURRENT, args);
-			} else if(!strcmp(command, "NEXT")) {
-				// Starts a new subset of data using the default drawing mode
-				add_break(DRAW_DEFAULT, args);
-			} else if(!strcmp(command, "POINTS")) {
-				// Starts a new subset of data using points
-				add_break(DRAW_POINTS, args);
-			} else if(!strcmp(command, "LINES")) {
-				// Starts a new subset of data using line strips
-				add_break(DRAW_LINES, args);
-			} else if(command && !strcmp(command, "TRIANGLES")) {
-				// Starts a new subset of data using triangle strips
-				add_break(DRAW_TRIANGLES, args);
-			} else if(command && !strcmp(command, "TRIANGLE_FAN")) {
-				// Starts a new subset of data using triangle fans
-				add_break(DRAW_FAN, args);
-			} else if(command && !strcmp(command, "QUADS")) {
-				// Starts a new subset of data using quad strips
-				add_break(DRAW_QUADS, args);
-			} else if(!nl_strstart(line, "LABEL ")) {
-				// Add a labeled point
-				add_label(LABEL_XYZ, line + 6);
-			} else if(!nl_strstart(line, "LABEL_INDEX ")) {
-				// Add a labeled absolute indexed data point
-				add_label(LABEL_INDEX, line + 12);
-			} else if(!nl_strstart(line, "LABEL_SUBSET ")) {
-				// Add a labeled relative indexed data point
-				add_label(LABEL_SUBSET, line + 13);
-			} else if(!nl_strstart(line, "DATA ")) {
-				add_datapoint(line);
-			} else if(!nl_strstart(line, "BINDATA ")) {
-				add_binary_data(line);
-			} else if(!strcmp(line, "LOG\n") || !nl_strstart(line, "LOG ")) {
-				INFO_OUT("\e[1;33mClient log message: -----------------------------\e[22m\n\t%s\e[0m\n", line + 3);
-			} else {
-				// Don't send control characters to the terminal
-				for (ssize_t i = 0; i < linelen; i++) {
-					if (line[i] < 0x20 || line[i] > 0x7e) {
-						line[i] = '?';
-					}
-				}
-
-				ERROR_OUT("Unknown line of %zd bytes:\n'%s'\n", linelen, line);
-			}
-		}
+		keep_reading = run_command(vis_state.line, linelen);
 
 		if (vis_state.lock_frames && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-			usleep(1000);
+			vis_queue_wait();
 			frame_wait++;
 			if (frame_wait >= 15000) { // TODO: long timeout first, then short timeouts until we get data again
 				WARNING_OUT("Timed out waiting for a new visualization data frame\n");
@@ -1257,11 +1300,8 @@ void vis_fifo_read_loop(void)
 		}
 
 		// Errno has to be reset; it won't be cleared by fgets
-		line[0] = 0;
+		vis_state.line[0] = 0;
 		errno = 0;
 		clearerr(vis_state.readfile);
-
-		free(command);
-		free(args);
 	}
 }

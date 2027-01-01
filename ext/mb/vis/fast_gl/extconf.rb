@@ -1,8 +1,13 @@
 # frozen_string_literal: true
 
 require 'mkmf'
+require 'numo/narray' # loads the gem's spec, for finding its header
 
 have_func('rb_thread_lock_native_thread', 'ruby/thread.h') # Ruby 3.3+
+
+narray = Gem.loaded_specs['numo-narray-alt'] or abort 'numo-narray-alt is required'
+find_header('numo/narray.h', File.join(narray.extension_dir, 'numo'), File.join(narray.full_gem_path, 'lib/numo')) or
+  abort 'Could not find numo/narray.h'
 
 have_library('X11')
 have_library('Xext')

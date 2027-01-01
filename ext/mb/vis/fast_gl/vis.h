@@ -470,6 +470,43 @@ void vis_process_event(XEvent *event);
 /* From command.c */
 void vis_fifo_read_loop(void);
 
+/* From vis_queue.c */
+struct vis_item {
+	struct vis_item *next;
+	size_t bytes; // Size of the data
+	size_t num_points; // Number of struct datapoint in the data, or 0 if it's a line of text
+	char data[];
+};
+
+enum vis_queue_result {
+	VIS_QUEUE_INTERRUPTED,
+	VIS_QUEUE_ADDED,
+	VIS_QUEUE_FULL,
+	VIS_QUEUE_CLOSED,
+};
+
+// Items to add to the queue all at once
+struct vis_queue_write {
+	struct vis_item *first, *last;
+	size_t count;
+	size_t bytes;
+	const struct timespec *deadline; // When to stop waiting for space (CLOCK_MONOTONIC), or NULL
+	int nowait; // Add the items even if the queue is full
+	int interrupted;
+	enum vis_queue_result result;
+};
+
+struct vis_item *vis_queue_alloc(size_t text_bytes, size_t num_points);
+void vis_queue_append(struct vis_queue_write *w, struct vis_item *item);
+void vis_queue_free(struct vis_item *first);
+void vis_queue_open(void);
+void vis_queue_close(void);
+void vis_queue_push(struct vis_queue_write *w);
+void vis_queue_interrupt(struct vis_queue_write *w);
+struct vis_item *vis_queue_take(void);
+size_t vis_queue_count(void);
+void vis_queue_wait(void);
+
 /* From util.c */
 float vis_clamp_angle(float angle, float *overage_out);
 float atan2_degrees(float y, float x);

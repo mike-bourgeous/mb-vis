@@ -123,6 +123,8 @@ int vis_init(void)
 
 	vis_state.read_enabled = 1;
 
+	vis_queue_open();
+
 	return 0;
 }
 
@@ -130,6 +132,8 @@ int vis_init(void)
 void vis_cleanup(void)
 {
 	INFO_OUT("Visualization layer cleanup\n");
+
+	vis_queue_close();
 
 	DEBUG_OUT("Closing input FIFO\n");
 	if(fclose(vis_state.readfile)) {
