@@ -2,6 +2,8 @@
 
 require 'mkmf'
 
+have_func('rb_thread_lock_native_thread', 'ruby/thread.h') # Ruby 3.3+
+
 have_library('X11')
 have_library('Xext')
 have_library('Xrandr')

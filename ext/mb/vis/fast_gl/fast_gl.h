@@ -4,6 +4,7 @@
 #ifndef MB_VIS_FAST_GL_H_
 #define MB_VIS_FAST_GL_H_
 
+#include <pthread.h>
 #include <ruby.h>
 
 // This code doesn't use symbol lookup like GL apps should
@@ -120,6 +121,10 @@ typedef struct {
 
 	// Whether the user asked to close the window (see event.c)
 	unsigned int close_requested:1;
+
+	// The thread that opened the window.  An OpenGL context only works in one
+	// thread at a time, so nothing else may draw or use dpy.
+	pthread_t owner;
 } gl_window;
 
 // From fast_gl.c
@@ -128,6 +133,7 @@ extern gl_window gl_win;
 void window_resized(int x, int y, unsigned int width, unsigned int height);
 void set_fullscreen(int fullscreen);
 int check_gl_errors(const char *msg);
+int loop_interrupted(void);
 void enable_resizing(void);
 void disable_resizing(void);
 

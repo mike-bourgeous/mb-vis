@@ -20,22 +20,71 @@ module MB
 
       # Opens a window and displays visualizations until the user closes it.
       # Visualization commands are read from a named pipe (see vis.c for some of
-      # the commands), which should be written to by another process.
+      # the commands), which should be written to by another process or thread.
+      # Other Ruby threads can run while this waits.
       #
       # Yields the path to the pipe, if a block is given.  Parameters are the
       # same as for #open.
       def run(...)
         self.open(...)
+        opened = true
         path = FastGL.vis_init
         yield path if block_given?
 
-        while poll
-          FastGL.vis_draw
-          swap
-        end
+        FastGL.vis_loop
       ensure
-        FastGL.vis_cleanup
-        close if FastGL.open?
+        if opened
+          FastGL.vis_cleanup
+          close
+        end
+      end
+
+      # Like #run, but displays visualizations in a separate thread, and returns
+      # the path to the pipe once the window is ready.  The window belongs to
+      # that thread, so other methods that use the window will raise an error
+      # elsewhere.  The block, if given, is called in the window's thread.
+      def start(*, **)
+        raise 'Visualization was already started' if running?
+
+        ready = Queue.new
+        @thread = run_in_thread(ready, *, **) { |path| yield path if block_given? }
+
+        ready.pop || begin
+          # Raises the error that stopped the thread, if there was one
+          stop
+          raise 'The window closed before it was ready'
+        end
+      end
+
+      # Returns a new Thread for #start, which adds the pipe's path to +ready+
+      # when the window opens, or closes +ready+ if it can't be opened.
+      def run_in_thread(ready, *, **)
+        Thread.new do
+          # If the window can't be opened, #start raises the error instead
+          Thread.current.report_on_exception = false
+
+          run(*, **) do |path|
+            yield path
+            Thread.current.report_on_exception = true
+            ready << path
+          end
+        ensure
+          ready.close
+        end
+      end
+      private_class_method :run_in_thread
+
+      # Closes the window opened by #start, and waits for its thread to finish.
+      # Does nothing if the user already closed the window.
+      def stop
+        @thread&.kill&.join
+      ensure
+        @thread = nil
+      end
+
+      # Returns true if the window opened by #start is still open.
+      def running?
+        !!@thread&.alive?
       end
 
       # Closes the OpenGL window.

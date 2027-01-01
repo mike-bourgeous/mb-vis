@@ -1249,6 +1249,11 @@ void vis_fifo_read_loop(void)
 				WARNING_OUT("Timed out waiting for a new visualization data frame\n");
 				keep_reading = 0;
 			}
+
+			// Don't make Ctrl-C or GL.stop wait for the timeout
+			if (loop_interrupted()) {
+				keep_reading = 0;
+			}
 		}
 
 		// Errno has to be reset; it won't be cleared by fgets

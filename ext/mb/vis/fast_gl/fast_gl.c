@@ -11,6 +11,9 @@
 #include "fast_gl.h"
 #include "vis.h"
 
+#include <ruby/thread.h>
+#include <stdatomic.h>
+
 // Including this here to avoid a dependency on libmotif-dev.  This is just for
 // borderless windows.  On 32-bit systems, each field is 32 bits.  On 64-bit
 // systems, each field is 64 bits.
@@ -534,13 +537,23 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	gl_win.refresh = get_refresh_rate(gl_win.dpy, gl_win.win);
 	INFO_OUT("Current refresh rate is %.4fHz\n", gl_win.refresh);
 
+	gl_win.owner = pthread_self();
 	gl_win.opened = 1;
 
 	return 0;
 }
 
+// Raises an error if the window belongs to another thread.
+static void check_owner(void)
+{
+	if (gl_win.opened && !pthread_equal(gl_win.owner, pthread_self())) {
+		rb_raise(rb_eThreadError, "The window can only be used by the thread that opened it");
+	}
+}
+
 /*
- * Creates an OpenGL window (call this *before* calling init_gl).
+ * Creates an OpenGL window (call this *before* calling init_gl).  Only the
+ * thread that calls this can use the window.
  */
 static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE title, VALUE width, VALUE height, VALUE fullscreen)
 {
@@ -548,6 +561,12 @@ static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE ti
 	unsigned int c_width = FIX2INT(width);
 	unsigned int c_height = FIX2INT(height);
 	int c_fullscreen = RTEST(fullscreen);
+
+#ifdef HAVE_RB_THREAD_LOCK_NATIVE_THREAD
+	// Ruby can move its threads between native threads (RUBY_MN_THREADS=1),
+	// but OpenGL contexts belong to a native thread.
+	rb_thread_lock_native_thread();
+#endif
 
 	int ret = create_window(c_title, &c_width, &c_height, c_fullscreen);
 
@@ -563,6 +582,7 @@ static VALUE ruby_kill_window(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.opened) {
 		rb_raise(rb_eRuntimeError, "Cannot close the window; it has not yet been opened");
 	}
+	check_owner();
 
 	kill_window();
 
@@ -580,6 +600,7 @@ static VALUE ruby_raise_window(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.initialized) {
 		rb_raise(rb_eRuntimeError, "Cannot raise window; GL is not initialized");
 	}
+	check_owner();
 
 	raise_window();
 
@@ -591,6 +612,7 @@ static VALUE ruby_lower_window(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.initialized) {
 		rb_raise(rb_eRuntimeError, "Cannot lower window; GL is not initialized");
 	}
+	check_owner();
 
 	lower_window();
 
@@ -602,6 +624,7 @@ static VALUE ruby_set_borderless(__attribute__((__unused__)) VALUE self, VALUE b
 	if (!gl_win.initialized) {
 		rb_raise(rb_eRuntimeError, "Cannot go borderless; GL is not initialized");
 	}
+	check_owner();
 
 	set_borderless(RTEST(borderless));
 
@@ -613,6 +636,8 @@ static VALUE ruby_set_borderless(__attribute__((__unused__)) VALUE self, VALUE b
  */
 static VALUE ruby_init_gl(__attribute__((__unused__)) VALUE self, VALUE srgb, VALUE vsync)
 {
+	check_owner();
+
 	int ret = init_gl(RTEST(srgb), RTEST(vsync));
 
 	if (ret) {
@@ -631,6 +656,7 @@ static VALUE ruby_swap_buffers_sync(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.initialized) {
 		rb_raise(rb_eRuntimeError, "Cannot swap buffers; GL is not initialized");
 	}
+	check_owner();
 
 	int elapsed = swap_buffers_sync();
 	return INT2FIX(elapsed);
@@ -645,6 +671,7 @@ static VALUE ruby_handle_events(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.initialized) {
 		rb_raise(rb_eRuntimeError, "Cannot handle events; GL is not initialized");
 	}
+	check_owner();
 
 	handle_events();
 
@@ -656,6 +683,7 @@ static VALUE ruby_clear(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.initialized) {
 		rb_raise(rb_eRuntimeError, "Cannot clear; GL is not initialized");
 	}
+	check_owner();
 
 	glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
@@ -672,6 +700,7 @@ static VALUE ruby_vis_init(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.initialized) {
 		rb_raise(rb_eRuntimeError, "Cannot start visualization; GL is not initialized");
 	}
+	check_owner();
 
 	if (vis_state.datasets) {
 		rb_raise(rb_eRuntimeError, "Visualization was already started");
@@ -698,6 +727,17 @@ static void draw_marker(void)
 	glPopAttrib();
 }
 
+// Reads pending commands from the pipe and draws one frame.
+static void draw_frame(void)
+{
+	vis_update();
+
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	vis_draw();
+	draw_marker();
+	capture_frame();
+}
+
 /*
  * Reads pending commands from the pipe and draws one frame.  Does not swap
  * buffers.
@@ -707,13 +747,64 @@ static VALUE ruby_vis_draw(__attribute__((__unused__)) VALUE self)
 	if (!gl_win.initialized || !vis_state.datasets) {
 		rb_raise(rb_eRuntimeError, "Cannot draw; visualization was not started");
 	}
+	check_owner();
 
-	vis_update();
+	draw_frame();
 
-	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	vis_draw();
-	draw_marker();
-	capture_frame();
+	return Qnil;
+}
+
+// Set by other threads to ask frame_loop to return
+static atomic_int interrupted;
+
+// Returns nonzero if Ruby is waiting for frame_loop to return.
+int loop_interrupted(void)
+{
+	return atomic_load(&interrupted);
+}
+
+// Ruby calls this from another thread, e.g. for Ctrl-C or Thread#kill.
+static void interrupt_loop(__attribute__((__unused__)) void *data)
+{
+	atomic_store(&interrupted, 1);
+}
+
+// Runs without the GVL, so nothing called from here may use Ruby.
+static void *frame_loop(__attribute__((__unused__)) void *data)
+{
+	while (!loop_interrupted()) {
+		handle_events();
+		if (gl_win.close_requested) {
+			break;
+		}
+
+		draw_frame();
+		swap_buffers_sync();
+	}
+
+	return NULL;
+}
+
+/*
+ * Handles events and displays frames until the user closes the window.  Other
+ * Ruby threads keep running in the meantime, and can't slow down the display,
+ * because this doesn't hold Ruby's global lock (GVL).
+ */
+static VALUE ruby_vis_loop(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.initialized || !vis_state.datasets) {
+		rb_raise(rb_eRuntimeError, "Cannot draw; visualization was not started");
+	}
+	check_owner();
+
+	// Ruby also interrupts the loop for things that don't end this thread,
+	// like signal handlers, so go back to drawing after those.
+	while (!gl_win.close_requested) {
+		atomic_store(&interrupted, 0);
+		rb_thread_call_without_gvl(frame_loop, NULL, interrupt_loop, NULL);
+		rb_thread_check_ints();
+	}
+	atomic_store(&interrupted, 0);
 
 	return Qnil;
 }
@@ -723,6 +814,8 @@ static VALUE ruby_vis_draw(__attribute__((__unused__)) VALUE self)
  */
 static VALUE ruby_vis_cleanup(__attribute__((__unused__)) VALUE self)
 {
+	check_owner();
+
 	if (vis_state.datasets) {
 		finish_recording();
 		vis_cleanup();
@@ -750,6 +843,7 @@ void Init_fast_gl(void)
 
 	rb_define_module_function(fast_gl, "vis_init", ruby_vis_init, 0);
 	rb_define_module_function(fast_gl, "vis_draw", ruby_vis_draw, 0);
+	rb_define_module_function(fast_gl, "vis_loop", ruby_vis_loop, 0);
 	rb_define_module_function(fast_gl, "vis_cleanup", ruby_vis_cleanup, 0);
 
 	RB_GC_GUARD(fast_gl); // TODO: remove when fast_gl is used
