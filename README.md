@@ -2,7 +2,7 @@
 
 A direct Ruby wrapper around my C visualization code from a personal project
 called "glhtui."  This provides a cross-process way for Ruby code to display
-data on in OpenGL window.
+data in an OpenGL window.
 
 The initial version only works fully with NVidia's proprietary drivers on Linux
 systems using X11, due to how different GL implementations handle line
