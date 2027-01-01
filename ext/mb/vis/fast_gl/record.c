@@ -228,7 +228,6 @@ static void record_next_frame(void)
 			last_log = now;
 
 			INFO_OUT("Frame %zu (saved %zu): %.2f seconds, %.3f total fps, %.3f recent fps: Queuing PBO %zd for pixel transfer\n", read_frames, saved_frames, total_elapsed, total_fps, fps, write_pbo);
-			fflush(stdout);
 		}
 
 		// Tell GL to write to the current write PBO

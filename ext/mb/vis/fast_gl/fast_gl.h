@@ -32,14 +32,14 @@
 
 // *_OUT copied from libnlutils; TODO: replace with Ruby Logger ///////////////
 /*
- * DEBUG_OUT behaves similarly to fprintf(stdout, ...), but adds file, line,
+ * DEBUG_OUT behaves similarly to fprintf(stderr, ...), but adds file, line,
  * and function information, as well as a timestamp and the name of the current
  * thread.
  */
 #ifdef DEBUG
-# define DEBUG_NEWLINE() printf("\n")
-# define DEBUG_OUT(...) { printf("%s:%d: %s():\t", __FILE__, __LINE__, __func__); printf(__VA_ARGS__); }
-# define DEBUG_OUT_EX(...) { printf(__VA_ARGS__); }
+# define DEBUG_NEWLINE() fprintf(stderr, "\n")
+# define DEBUG_OUT(...) { fprintf(stderr, "%s:%d: %s():\t", __FILE__, __LINE__, __func__); fprintf(stderr, __VA_ARGS__); }
+# define DEBUG_OUT_EX(...) { fprintf(stderr, __VA_ARGS__); }
 #else /* DEBUG */
 # define DEBUG_NEWLINE()
 # define DEBUG_OUT(...)
@@ -51,10 +51,10 @@
  * information, as well as a timestamp and the name of the current thread.
  */
 #define INFO_OUT(...) {\
-	printf("%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
-	printf(__VA_ARGS__);\
+	fprintf(stderr, "%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
+	fprintf(stderr, __VA_ARGS__);\
 }
-#define INFO_OUT_EX(...) printf(__VA_ARGS__)
+#define INFO_OUT_EX(...) fprintf(stderr, __VA_ARGS__)
 
 /*
  * Behaves similarly to fprintf(stderr, ...), but adds file, line, and function
