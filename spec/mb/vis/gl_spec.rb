@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'stringio'
+require 'tempfile'
 require 'timeout'
 
 RSpec.describe(MB::Vis::GL) do
@@ -17,13 +19,12 @@ RSpec.describe(MB::Vis::GL) do
       expect(described_class.poll).to be(true)
     end
 
-    it 'can display visualizations from a pipe' do
+    it 'can draw visualizations from a file' do
       described_class.open('mb-vis spec', width: 320, height: 240)
-      path = MB::Vis::FastGL.vis_init
-      File.write(path, File.read('spec/vis_testcases/polar_grid.txt'))
-      MB::Vis::FastGL.vis_draw
-
-      expect { MB::Vis::FastGL.vis_cleanup }.to change { File.exist?(path) }.from(true).to(false)
+      MB::Vis::FastGL.vis_init
+      described_class.replay('spec/vis_testcases/polar_grid.txt')
+      expect { MB::Vis::FastGL.vis_draw }.to change(MB::Vis::FastGL, :pending).to(0)
+      MB::Vis::FastGL.vis_cleanup
     end
 
     it 'can reopen a window after closing it' do
@@ -41,27 +42,26 @@ RSpec.describe(MB::Vis::GL) do
   end
 
   describe '.start', skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is not set' do
-    let(:path) { described_class.start('mb-vis spec', width: 320, height: 240) }
+    def start
+      described_class.start('mb-vis spec', width: 320, height: 240)
+    end
 
     after { described_class.stop }
 
-    it 'reads the pipe in another thread' do
-      # This is bigger than the pipe's buffer, so this waits for a reader
-      expect { Timeout.timeout(5) { File.write(path, "# comment\n" * 20_000) } }.not_to raise_error
-    end
-
-    it 'deletes the pipe when stopped' do
-      path
-      expect { described_class.stop }.to change { File.exist?(path) }.from(true).to(false)
-    end
-
     it 'closes the window when stopped' do
-      path
+      start
       expect { described_class.stop }.to change(MB::Vis::FastGL, :open?).from(true).to(false)
     end
 
+    it 'can wait until the window closes' do
+      start
+      Thread.new { sleep 0.3 and described_class.stop }
+      expect { Timeout.timeout(5) { described_class.wait } }.to change(MB::Vis::FastGL, :open?).from(true).to(false)
+    end
+
     it 'can stop while waiting for a locked frame' do
-      File.write(path, "LOCK_FRAMES\n")
+      start
+      MB::Vis::FastGL.push('LOCK_FRAMES')
       sleep 0.2
       expect { Timeout.timeout(2) { described_class.stop } }.not_to raise_error
     end
@@ -71,8 +71,31 @@ RSpec.describe(MB::Vis::GL) do
     end
 
     it 'raises an error if it was already started' do
-      path
+      start
       expect { described_class.start }.to raise_error(/already started/)
+    end
+  end
+
+  describe '.replay' do
+    let(:data) { "CLEAR\nBINDATA 1\n#{[1, 2, 3, 4, 5, 6, 7, 1].pack('e7l')}\nFRAME\n".b }
+    let(:expected) { ["CLEAR\n", [[1, 2, 3, 4, 5, 6, 7, 1]], "\n", "FRAME\n"] }
+    let(:pushed) { [] }
+
+    before do
+      allow(MB::Vis::FastGL).to receive(:push) { |item| pushed << (item.is_a?(String) ? item : item.to_a) }
+    end
+
+    it 'sends commands and points' do
+      described_class.replay(StringIO.new(data))
+      expect(pushed).to eq(expected)
+    end
+
+    it 'can read compressed files' do
+      Tempfile.create(['mb-vis-spec', '.gz']) do |f|
+        File.binwrite(f.path, Zlib.gzip(data))
+        described_class.replay(f.path)
+      end
+      expect(pushed).to eq(expected)
     end
   end
 

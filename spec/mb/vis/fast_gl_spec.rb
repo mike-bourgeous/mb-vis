@@ -28,8 +28,7 @@ RSpec.describe(MB::Vis::FastGL) do
         "LOCK_FRAMES\nRESET\nDATASET 0 HIDE\nDATASET 1 GRID off\nDATASET 1 DRAW LINES", *items,
         "DATASET 1 PUSH\nRECORD #{file}\nFRAME\nEND_RECORDING\nFRAME"
       )
-      sleep 0.3
-      restart # finishes writing the file
+      MB::Vis::GL.stop(drain: 10) # finishes writing the file
 
       File.binread(file, 320 * 240 * 4)
     ensure

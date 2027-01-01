@@ -693,8 +693,7 @@ static VALUE ruby_clear(__attribute__((__unused__)) VALUE self)
 
 
 /*
- * Starts the visualization system.  Returns the path to a named pipe that
- * accepts visualization commands (see vis.c).
+ * Starts the visualization system, which accepts commands from push.
  */
 static VALUE ruby_vis_init(__attribute__((__unused__)) VALUE self)
 {
@@ -711,7 +710,7 @@ static VALUE ruby_vis_init(__attribute__((__unused__)) VALUE self)
 		rb_raise(rb_eRuntimeError, "Unable to start visualization");
 	}
 
-	return rb_str_new_cstr(vis_state.tempfile);
+	return Qnil;
 }
 
 // Draws an orange square in the top left corner, to tell mb-vis and glhtui apart
@@ -728,7 +727,7 @@ static void draw_marker(void)
 	glPopAttrib();
 }
 
-// Reads pending commands from the pipe and draws one frame.
+// Runs pending commands and draws one frame.
 static void draw_frame(void)
 {
 	vis_update();
@@ -740,7 +739,7 @@ static void draw_frame(void)
 }
 
 /*
- * Reads pending commands from the pipe and draws one frame.  Does not swap
+ * Runs pending commands and draws one frame.  Does not swap
  * buffers.
  */
 static VALUE ruby_vis_draw(__attribute__((__unused__)) VALUE self)
@@ -960,8 +959,7 @@ static VALUE push_ensure(VALUE data)
  * from other threads can't end up between them.
  *
  * Strings are visualization commands, separated by newlines.  These are the
- * same commands as for the pipe (see vis.c), except for BINDATA.  Mistakes in
- * commands are only printed.
+ * listed in vis.c, except for BINDATA.  Mistakes in commands are only printed.
  *
  * Other items are points for the scratch dataset (the DATASET n PUSH command
  * shows them).  They must be a Numo::NArray, or something Numo::SFloat.cast
@@ -1014,7 +1012,7 @@ static VALUE ruby_pending(__attribute__((__unused__)) VALUE self)
 }
 
 /*
- * Stops the visualization system and deletes its pipe.
+ * Stops the visualization system.
  */
 static VALUE ruby_vis_cleanup(__attribute__((__unused__)) VALUE self)
 {

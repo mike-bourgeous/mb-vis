@@ -3,12 +3,12 @@
  * code; should rewrite with something modern.
  * (C)2018-2020 Mike Bourgeous
  *
- * Open the FIFO created ni /tmp/gl-vis-fifo.XXXXXX/data-fifo and write stuff:
+ * These are the commands for FastGL.push, and for files given to bin/vis:
  *
  * BEGIN (obsolete) starts a new dataset (no data will be drawn until the second time BEGIN is received)
  * RESET clears all data and returns to the loading animation
  * DATA [x] [y] [z] [r] [g] [b] [a] [disconnect] adds a data point
- * BINDATA [num_points] reads num_points binary points
+ * BINDATA [num_points] is followed by num_points binary points (only in files; see GL.replay)
  * LABEL [x] [y] [z] [r] [g] [b] [a] [diameter] [text] adds a text label; start text with !CENTER to center text
  * LABEL_INDEX index r g b a diameter text     labels a point in the dataset; text may be $X$, $Y$, etc. (see vis_draw_label)
  * LABEL_SUBSET index r g b a diameter text    labals a point in the current subset of the dataset
@@ -42,61 +42,8 @@ int vis_init(void)
 		return -1;
 	}
 
-	// TODO: Maybe try doing sequential numbering, removing stale FIFOs (use flock to check staleness)
-	// TODO: Maybe allow setting the fifo path using an environment variable
-	snprintf(vis_state.tempdir, PATH_MAX, "/tmp/gl-vis-fifo.XXXXXX");
-	if(!mkdtemp(vis_state.tempdir)) {
-		ERRNO_OUT("Error creating temporary directory for visualization data FIFO %s", vis_state.tempdir);
-		return -1;
-	}
-
-	INFO_OUT("Visualization FIFO directory: %s\n", vis_state.tempdir);
-
-	snprintf(vis_state.tempfile, PATH_MAX, "%.4085s/data-fifo", vis_state.tempdir);
-	if(mkfifo(vis_state.tempfile, 0600)) {
-		ERRNO_OUT("Error creating visualization data FIFO %s", vis_state.tempfile);
-		rmdir(vis_state.tempdir);
-		return -1;
-	}
-
-	INFO_OUT("Visualization FIFO: \e[1;35m%s\e[0m\n", vis_state.tempfile);
-
-	vis_state.line_size = 4096;
-	vis_state.line = calloc(1, 4096);
-	if(vis_state.line == NULL) {
-		ERRNO_OUT("Error allocating input line buffer\n");
-		unlink(vis_state.tempfile);
-		rmdir(vis_state.tempdir);
-		return -1;
-	}
-
-	// Opening for both reading and writing means we won't block waiting
-	// for a writer, while other processes can still open the FIFO for
-	// writing.
-	vis_state.readfile = fopen(vis_state.tempfile, "wb+");
-	if(!vis_state.readfile) {
-		ERRNO_OUT("Error opening data FIFO %s for buffered reading", vis_state.tempfile);
-		free(vis_state.line);
-		unlink(vis_state.tempfile);
-		rmdir(vis_state.tempdir);
-		return -1;
-	}
-
-	if(nl_set_nonblock(fileno(vis_state.readfile), 1)) {
-		ERROR_OUT("Error setting non-blocking I/O on data FIFO\n");
-		fclose(vis_state.readfile);
-		free(vis_state.line);
-		unlink(vis_state.tempfile);
-		rmdir(vis_state.tempdir);
-		return -1;
-	}
-
 	if (CHECK_NULL(vis_state.datasets = nl_fifo_create())) {
 		ERROR_OUT("Error allocating list of datasets.\n");
-		fclose(vis_state.readfile);
-		free(vis_state.line);
-		unlink(vis_state.tempfile);
-		rmdir(vis_state.tempdir);
 		return -1;
 	}
 
@@ -110,10 +57,6 @@ int vis_init(void)
 	if (nl_fifo_put(vis_state.datasets, &vis_state.current_data) <= 0) {
 		ERROR_OUT("Error adding current_data as dataset 0\n");
 		nl_fifo_destroy(vis_state.datasets);
-		fclose(vis_state.readfile);
-		free(vis_state.line);
-		unlink(vis_state.tempfile);
-		rmdir(vis_state.tempdir);
 		return -1;
 	}
 
@@ -135,21 +78,6 @@ void vis_cleanup(void)
 
 	vis_queue_close();
 
-	DEBUG_OUT("Closing input FIFO\n");
-	if(fclose(vis_state.readfile)) {
-		ERRNO_OUT("Error closing input file");
-	}
-	vis_state.readfile = NULL;
-	vis_state.readfd = -1;
-
-	DEBUG_OUT("Removing input FIFO and directory\n");
-	if(unlink(vis_state.tempfile)) {
-		ERRNO_OUT("Error removing data FIFO %s", vis_state.tempfile);
-	}
-	if(rmdir(vis_state.tempdir)) {
-		ERRNO_OUT("Error removing temporary directory %s", vis_state.tempdir);
-	}
-
 	DEBUG_OUT("Cleaning up standard datasets\n");
 	vis_cleanup_dataset(&vis_state.overlay);
 	vis_cleanup_dataset(&vis_state.new_data);
@@ -165,8 +93,6 @@ void vis_cleanup(void)
 	delete_glyphset(vis_state.label_font);
 	delete_glyphset(vis_state.mono_font);
 
-	free(vis_state.line);
-
 	memset(&vis_state, 0, sizeof(vis_state));
 }
 
@@ -176,7 +102,7 @@ void vis_update(void)
 	if (vis_state.frame_delay > 0) {
 		vis_state.frame_delay--;
 	} else {
-		vis_fifo_read_loop();
+		vis_read_commands();
 	}
 
 	vis_update_camera(&vis_state.camera);

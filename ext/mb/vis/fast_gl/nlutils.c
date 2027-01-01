@@ -6,7 +6,6 @@
  * its author released these parts under this project's license (see LICENSE).
  */
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -453,33 +452,6 @@ int nl_strend(const char *str, const char *end)
 {
 	size_t offset = MAX_NUM((ssize_t)0, (ssize_t)strlen(str) - (ssize_t)strlen(end));
 	return strcmp(str + offset, end);
-}
-
-/*
- * Sets (nonblock is nonzero) or clears (nonblock is zero) the O_NONBLOCK flag
- * on the given file descriptor.  Returns 0 on success, -1 on error.
- */
-int nl_set_nonblock(int fd, int nonblock)
-{
-	int flags = fcntl(fd, F_GETFL);
-
-	if(flags == -1) {
-		ERRNO_OUT("Error reading current flags on fd %d", fd);
-		return -1;
-	}
-
-	if(nonblock) {
-		flags |= O_NONBLOCK;
-	} else {
-		flags &= ~O_NONBLOCK;
-	}
-
-	if(fcntl(fd, F_SETFL, flags)) {
-		ERRNO_OUT("Error setting/clearing nonblock flag on fd %d", fd);
-		return -1;
-	}
-
-	return 0;
 }
 
 /*

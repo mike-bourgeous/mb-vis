@@ -1,10 +1,11 @@
 #!/usr/bin/env ruby
-# Opens a visualization window that displays data written to a named pipe.
+# Opens a visualization window that displays saved commands, e.g. from
+# Plot::Glhtui#debug_frames.  Use - to read commands from standard input.
 #
-# Usage: $0
+# Usage: $0 file [file...]
 #
-# Try (in another terminal):
-#     cat spec/vis_testcases/polar_grid.txt > /tmp/gl-vis-fifo.*/data-fifo
+# Example:
+#     $0 spec/vis_testcases/polar_grid.txt
 #
 # frozen_string_literal: true
 
@@ -13,10 +14,19 @@ require 'mb/vis'
 
 $stdout.sync = true
 
+abort "Usage: \e[1m#{$PROGRAM_NAME} file [file...]\e[0m (use - for standard input)" if ARGV.empty?
+missing = ARGV.reject { |f| f == '-' || File.file?(f) }
+abort "\e[31mFile not found: \e[1m#{missing.join(', ')}\e[0m" if missing.any?
+
 begin
-  MB::Vis::GL.run(width: 1920, height: 1080) do |path|
+  MB::Vis::GL.run(width: 1920, height: 1080) do
     MB::Vis::FastGL.set_borderless(true)
-    puts "Send visualization commands to \e[1m#{path}\e[0m"
+
+    Thread.new do
+      ARGV.each { |f| MB::Vis::GL.replay(f == '-' ? $stdin : f) }
+    rescue RuntimeError
+      raise if MB::Vis::FastGL.open? # otherwise, the user closed the window
+    end
   end
 rescue Interrupt
   puts

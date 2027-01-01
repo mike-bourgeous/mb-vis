@@ -1,6 +1,6 @@
 /*
  * A queue of commands and points from Ruby threads to the thread that owns the
- * window.  It replaces the pipe for code in the same process.
+ * window. 
  *
  * This works like the audio queue in mb-sound (see FastAudio::Playback): the
  * window's thread never runs Ruby, the queue has a limited size, and writers
@@ -9,8 +9,7 @@
  */
 #include "vis.h"
 
-// About what fits in the pipe, so programs can't get further ahead of the
-// display than they could with the pipe.
+// Keeps programs from getting too far ahead of the display.
 #define MAX_QUEUE_BYTES 1048576
 
 static pthread_mutex_t lock; // Only held briefly, never while drawing; see lock_queue
@@ -197,8 +196,9 @@ size_t vis_queue_count(void)
 	return count;
 }
 
-// Waits up to a millisecond for something to read.
-void vis_queue_wait(void)
+// Waits up to a millisecond for something to read.  Returns nonzero if there is
+// something.
+int vis_queue_wait(void)
 {
 	struct timespec end;
 	clock_gettime(CLOCK_REALTIME, &end);
@@ -212,5 +212,8 @@ void vis_queue_wait(void)
 	if (!head) {
 		pthread_cond_timedwait(&ready, &lock, &end);
 	}
+	int is_ready = head != NULL;
 	pthread_mutex_unlock(&lock);
+
+	return is_ready;
 }

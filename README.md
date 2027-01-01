@@ -1,8 +1,8 @@
 # MB::Vis
 
 A direct Ruby wrapper around my C visualization code from a personal project
-called "glhtui."  This provides a cross-process way for Ruby code to display
-data in an OpenGL window.
+called "glhtui."  This lets Ruby code display data in an OpenGL window, which
+runs in its own thread.
 
 The initial version only works fully with NVidia's proprietary drivers on Linux
 systems using X11, due to how different GL implementations handle line
@@ -19,13 +19,52 @@ gem 'mb-vis', github: 'mike-bourgeous/mb-vis'
 
 ## Usage
 
-TODO: Write usage instructions here
+```ruby
+require 'mb/vis'
+
+MB::Vis::GL.start(width: 1280, height: 720)
+
+# Columns are x, y, z, red, green, blue, alpha, and disconnect
+points = Numo::SFloat[
+  [-0.5, 0.5, 0, 1, 0, 0, 1, 1],
+  [0, -0.5, 0, 0, 1, 0, 1, 0],
+  [0.5, 0.5, 0, 0, 0, 1, 1, 0]
+]
+MB::Vis::FastGL.push('CLEAR', points, 'DATASET 1 PUSH')
+
+sleep 5
+MB::Vis::GL.stop
+```
+
+See `ext/mb/vis/fast_gl/vis.c` for some of the commands.  To display commands
+from a file:
+
+```bash
+bin/vis spec/vis_testcases/polar_grid.txt
+```
 
 ## Development
 
 After checking out the repo, run `bin/setup` to install dependencies. Then, run
 `rake spec` to run the tests. You can also run `bin/console` for an interactive
 prompt that will allow you to experiment.
+
+### Testing
+
+Running the specs with `bundle exec rspec` opens and closes some small windows
+on your screen.  To keep them off of your screen, or to run the specs on a
+system without a display, use Xvfb:
+
+```bash
+xvfb-run -a -s '-noreset -screen 0 1280x1024x24' bundle exec rspec
+```
+
+Without `-noreset`, Xvfb restarts every time a window closes, and the next
+window occasionally fails to open.
+
+Without a display, the specs that need a window are skipped.
+
+### Releasing
 
 To install this gem onto your local machine, run `bundle exec rake install`. To
 release a new version, update the version number in `version.rb`, and then run

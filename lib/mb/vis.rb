@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'zlib'
+
 require 'numo/narray' # the extension uses its C functions
 
 require_relative 'vis/version'

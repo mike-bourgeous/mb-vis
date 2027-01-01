@@ -1,5 +1,5 @@
 /*
- * Command FIFO handling for the visualization layer.
+ * Command handling for the visualization layer.
  * (C)2021 Mike Bourgeous
  */
 #include "vis.h"
@@ -59,73 +59,6 @@ static void add_points(const struct datapoint *points, size_t count)
 	}
 
 	vis_state.new_data.num_valid_points += count;
-}
-
-// Add binary data to the dataset (this is maybe slightly fragile)
-static void add_binary_data(char *line)
-{
-	struct datapoint *tmpbuf = NULL;
-	size_t numpoints;
-
-	int count = sscanf(line, "BINDATA %zu\n", &numpoints);
-	if(count != 1) {
-		ERROR_OUT("Invalid binary data header line: %s\n", line);
-		return;
-	}
-
-	DEBUG_OUT("Adding %zu binary data points (%zu bytes)\n", numpoints, sizeof(struct datapoint) * numpoints);
-
-	tmpbuf = calloc(numpoints, sizeof(struct datapoint));
-	if (tmpbuf == NULL) {
-		ERRNO_OUT("Error allocating temporary datapoint buffer for binary read of %zu points\n", numpoints);
-		goto error;
-	}
-
-	// Reading bytewise rather than itemwise so that a partial read in
-	// non-blocking mode does not drop items.
-	// TODO: A separate function for reliably reading a number of elements
-	// in non-blocking mode would be useful.
-	// TODO: Or, a state-based parser would allow us to return from
-	// update_layer and resume reading on the next frame, instead of
-	// occupying the thread with usleep()
-	size_t totalbytes = 0;
-	size_t numbytes = numpoints * sizeof(struct datapoint);
-	size_t iterations = 0;
-	do {
-		errno = 0;
-		clearerr(vis_state.readfile);
-		size_t readbytes = fread(tmpbuf + (totalbytes / sizeof(struct datapoint)), 1, numbytes - totalbytes, vis_state.readfile);
-		if (ferror(vis_state.readfile) && errno != EAGAIN && errno != EWOULDBLOCK) {
-			ERRNO_OUT("Error reading binary data (%zu bytes read so far, %zu total to read)\n",
-					totalbytes, numbytes);
-			break;
-		}
-
-		if (readbytes > 0 && readbytes != numbytes - totalbytes) {
-			DEBUG_OUT("Partial read: got %zu bytes, expected %zu\n", readbytes, numbytes - totalbytes);
-			iterations = 0;
-		}
-		if (totalbytes != numbytes && readbytes == 0) {
-			usleep(10000);
-			iterations++;
-		}
-
-		totalbytes += readbytes;
-
-		if (iterations > 500) {
-			ERROR_OUT("Timed out waiting for binary data with %zu bytes read after %zu iterations\n",
-					totalbytes, iterations);
-			break;
-		}
-	} while(totalbytes < numbytes);
-
-	size_t totalpoints = totalbytes / sizeof(struct datapoint);
-	DEBUG_OUT("Received %zu binary points of %zu expected\n", totalpoints, numpoints);
-
-	add_points(tmpbuf, totalpoints);
-
-error:
-	free(tmpbuf);
 }
 
 // Add a new breakpoint to the dataset, with optional point/line size
@@ -1202,8 +1135,6 @@ static int run_command(char *line, ssize_t linelen)
 			add_label(LABEL_SUBSET, line + 13);
 		} else if(!nl_strstart(line, "DATA ")) {
 			add_datapoint(line);
-		} else if(!nl_strstart(line, "BINDATA ")) {
-			add_binary_data(line);
 		} else if(!strcmp(line, "LOG\n") || !nl_strstart(line, "LOG ")) {
 			INFO_OUT("\e[1;33mClient log message: -----------------------------\e[22m\n\t%s\e[0m\n", line + 3);
 		} else {
@@ -1240,68 +1171,38 @@ static int run_queue_item(struct vis_item *item)
 	return keep_reading;
 }
 
-void vis_fifo_read_loop(void)
+// Runs the commands for the next frame.
+void vis_read_commands(void)
 {
 	int frame_wait = 0;
-
-	// TODO: title command?
-
-	errno = 0;
-	clearerr(vis_state.readfile);
-	vis_state.line[0] = 0;
-
-	// TODO: some helper functions for repeating non-blocking reads might be nice
-	// FIXME: getline doesn't actually block waiting for a newline.  can stress test with dd bs=1.
-	// should just convert this into a cliserver like knd and run_control_graph
-	// TODO: in frame-locked mode, don't allow any further commands until
-	// exactly one frame has been drawn (if I/O is moved to a separate
-	// thread)
-	ssize_t linelen;
 	int keep_reading = 1;
+
 	// Without frame locking, leave anything added after this for the next
 	// frame, so a fast writer can't stop frames from being drawn.
 	size_t queued = vis_queue_count();
 
-	while(keep_reading && vis_state.read_enabled) {
-		if (vis_state.lock_frames || queued > 0) {
-			struct vis_item *item = vis_queue_take();
+	// TODO: title command?
 
-			if (item) {
-				queued -= queued > 0;
-				keep_reading = run_queue_item(item);
-				continue;
-			}
+	while (keep_reading && vis_state.read_enabled && (vis_state.lock_frames || queued > 0)) {
+		struct vis_item *item = vis_queue_take();
+
+		if (item) {
+			queued -= queued > 0;
+			keep_reading = run_queue_item(item);
+			continue;
 		}
 
-		errno = 0;
-		linelen = getline(&vis_state.line, &vis_state.line_size, vis_state.readfile);
-		if (linelen < 0 && !((errno == EAGAIN || errno == EWOULDBLOCK) && vis_state.lock_frames)) {
-			break;
-		}
-
-		if ((ferror(vis_state.readfile) || errno) && errno != EAGAIN && errno != EWOULDBLOCK) {
-			ERRNO_OUT("Error reading a command line");
-		}
-
-		keep_reading = run_command(vis_state.line, linelen);
-
-		if (vis_state.lock_frames && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-			vis_queue_wait();
+		if (!vis_queue_wait()) {
 			frame_wait++;
 			if (frame_wait >= 15000) { // TODO: long timeout first, then short timeouts until we get data again
 				WARNING_OUT("Timed out waiting for a new visualization data frame\n");
 				keep_reading = 0;
 			}
-
-			// Don't make Ctrl-C or GL.stop wait for the timeout
-			if (loop_interrupted()) {
-				keep_reading = 0;
-			}
 		}
 
-		// Errno has to be reset; it won't be cleared by fgets
-		vis_state.line[0] = 0;
-		errno = 0;
-		clearerr(vis_state.readfile);
+		// Don't make Ctrl-C or GL.stop wait for the timeout
+		if (loop_interrupted()) {
+			keep_reading = 0;
+		}
 	}
 }

@@ -19,17 +19,16 @@ module MB
       end
 
       # Opens a window and displays visualizations until the user closes it.
-      # Visualization commands are read from a named pipe (see vis.c for some of
-      # the commands), which should be written to by another process or thread.
-      # Other Ruby threads can run while this waits.
+      # Other Ruby threads can run while this waits, and can send commands and
+      # data with FastGL.push.
       #
-      # Yields the path to the pipe, if a block is given.  Parameters are the
-      # same as for #open.
+      # Yields once the window is ready, if a block is given.  Parameters are
+      # the same as for #open.
       def run(...)
         self.open(...)
         opened = true
-        path = FastGL.vis_init
-        yield path if block_given?
+        FastGL.vis_init
+        yield if block_given?
 
         FastGL.vis_loop
       ensure
@@ -40,33 +39,34 @@ module MB
       end
 
       # Like #run, but displays visualizations in a separate thread, and returns
-      # the path to the pipe once the window is ready.  The window belongs to
-      # that thread, so other methods that use the window will raise an error
-      # elsewhere.  The block, if given, is called in the window's thread.
+      # once the window is ready.  The window belongs to that thread, so other
+      # methods that use the window will raise an error elsewhere.  The block,
+      # if given, is called in the window's thread.
       def start(*, **)
         raise 'Visualization was already started' if running?
 
         ready = Queue.new
-        @thread = run_in_thread(ready, *, **) { |path| yield path if block_given? }
+        @thread = run_in_thread(ready, *, **) { yield if block_given? }
 
         ready.pop || begin
           # Raises the error that stopped the thread, if there was one
           stop
           raise 'The window closed before it was ready'
         end
+        nil
       end
 
-      # Returns a new Thread for #start, which adds the pipe's path to +ready+
-      # when the window opens, or closes +ready+ if it can't be opened.
+      # Returns a new Thread for #start, which adds true to +ready+ when
+      # the window opens, or closes +ready+ if it can't be opened.
       def run_in_thread(ready, *, **)
         Thread.new do
           # If the window can't be opened, #start raises the error instead
           Thread.current.report_on_exception = false
 
-          run(*, **) do |path|
-            yield path
+          run(*, **) do
+            yield
             Thread.current.report_on_exception = true
-            ready << path
+            ready << true
           end
         ensure
           ready.close
@@ -88,10 +88,49 @@ module MB
         @thread = nil
       end
 
+      # Waits for the user to close the window opened by #start, e.g. at the end
+      # of a script.
+      def wait
+        @thread&.join
+      ensure
+        @thread = nil unless running?
+      end
+
       def now
         Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
       private_class_method :now
+
+      # Sends saved commands to the window, e.g. from Plot::Glhtui#debug_frames.
+      # These are the same as for FastGL.push, except that BINDATA lines are
+      # followed by points, as 7 floats and an integer for each.
+      #
+      # input - An IO or similar object, or the name of a file, which may be
+      #         compressed with gzip if it ends with .gz.
+      def replay(input)
+        if input.is_a?(String)
+          reader = input.end_with?('.gz') ? Zlib::GzipReader : File
+          return reader.open(input) { |f| replay(f) }
+        end
+
+        while (line = input.gets)
+          count = line.b[/\ABINDATA (\d+)/n, 1]
+          FastGL.push(count ? read_points(input, count.to_i) : line)
+        end
+      end
+
+      # Returns an NArray with up to +count+ points read from +input+.
+      def read_points(input, count)
+        data = input.read(count * 32).to_s
+        shape = [data.bytesize / 32, 8]
+        return Numo::SFloat.zeros(shape) if shape[0].zero?
+
+        data = data.byteslice(0, shape[0] * 32)
+        points = Numo::SFloat.from_binary(data, shape)
+        points[true, 7] = Numo::Int32.from_binary(data, shape)[true, 7]
+        points
+      end
+      private_class_method :read_points
 
       # Returns true if the window opened by #start is still open.
       def running?

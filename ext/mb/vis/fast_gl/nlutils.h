@@ -59,7 +59,6 @@ unsigned int nl_fifo_concat_start(struct nl_fifo *src, struct nl_fifo *dest);
 unsigned int nl_fifo_concat_end(struct nl_fifo *src, struct nl_fifo *dest);
 int nl_strstart(const char *str, const char *start);
 int nl_strend(const char *str, const char *end);
-int nl_set_nonblock(int fd, int nonblock);
 void *nl_crealloc(void **ptr, size_t elem_size, size_t old_count, size_t count);
 
 /*

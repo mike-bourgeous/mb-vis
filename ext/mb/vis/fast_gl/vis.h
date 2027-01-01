@@ -336,14 +336,6 @@ struct visualization_state {
 
 	struct camera camera;
 
-	// Data input FIFO
-	char tempdir[PATH_MAX];
-	char tempfile[PATH_MAX];
-	int readfd;
-	FILE *readfile;
-	char *line;
-	size_t line_size;
-
 	// Loaded data
 	struct dataset overlay; // not included in *datasets
 	struct dataset current_data; // dataset 0 in *datasets
@@ -468,7 +460,7 @@ void vis_update_datasets(void);
 void vis_process_event(XEvent *event);
 
 /* From command.c */
-void vis_fifo_read_loop(void);
+void vis_read_commands(void);
 
 /* From vis_queue.c */
 struct vis_item {
@@ -505,7 +497,7 @@ void vis_queue_push(struct vis_queue_write *w);
 void vis_queue_interrupt(struct vis_queue_write *w);
 struct vis_item *vis_queue_take(void);
 size_t vis_queue_count(void);
-void vis_queue_wait(void);
+int vis_queue_wait(void);
 
 /* From util.c */
 float vis_clamp_angle(float angle, float *overage_out);
