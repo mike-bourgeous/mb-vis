@@ -12,3 +12,9 @@
 
 # Editor swap files
 .*.sw?
+
+# Compiled extensions
+/lib/**/*.so
+/lib/**/*.bundle
+/gems/*/lib/**/*.so
+/gems/*/lib/**/*.bundle
