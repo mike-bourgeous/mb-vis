@@ -897,6 +897,7 @@ static void append_points(struct vis_queue_write *w, VALUE points)
 struct push_args {
 	struct vis_queue_write w;
 	struct timespec deadline;
+	int keep_gvl; // For pushes that don't wait, since getting the GVL back can take a while
 	VALUE items;
 };
 
@@ -921,6 +922,10 @@ static VALUE push_body(VALUE data)
 
 	// Waiting for space in the window's own thread would never end
 	w->nowait = gl_win.opened && pthread_equal(gl_win.owner, pthread_self());
+
+	if (args->keep_gvl) {
+		vis_queue_push(w);
+	}
 
 	while (w->result == VIS_QUEUE_INTERRUPTED) {
 		w->interrupted = 0;
@@ -983,6 +988,8 @@ static VALUE ruby_push(int argc, VALUE *argv, __attribute__((__unused__)) VALUE 
 
 	if (timeout != Qundef && !NIL_P(timeout)) {
 		struct timeval wait = rb_time_interval(timeout); // raises an error if negative
+
+		args.keep_gvl = wait.tv_sec == 0 && wait.tv_usec == 0;
 
 		clock_gettime(CLOCK_MONOTONIC, &args.deadline);
 		args.deadline.tv_sec += wait.tv_sec;

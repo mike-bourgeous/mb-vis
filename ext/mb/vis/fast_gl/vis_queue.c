@@ -13,8 +13,8 @@
 // display than they could with the pipe.
 #define MAX_QUEUE_BYTES 1048576
 
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t space; // There's room, or a writer was interrupted (see init_space)
+static pthread_mutex_t lock; // Only held briefly, never while drawing; see lock_queue
+static pthread_cond_t space; // There's room, or a writer was interrupted
 static pthread_cond_t ready = PTHREAD_COND_INITIALIZER; // There's something to read
 
 // All protected by lock
@@ -23,14 +23,29 @@ static size_t item_count;
 static size_t byte_count;
 static int is_open;
 
-// Deadlines shouldn't change if the time of day does.
-static void init_space(void)
+static void init_locks(void)
 {
-	pthread_condattr_t attr;
-	pthread_condattr_init(&attr);
-	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-	pthread_cond_init(&space, &attr);
-	pthread_condattr_destroy(&attr);
+	// Realtime threads can push (e.g. audio), so raise the priority of a thread
+	// that has the lock while they wait for it.
+	pthread_mutexattr_t mutex_attr;
+	pthread_mutexattr_init(&mutex_attr);
+	pthread_mutexattr_setprotocol(&mutex_attr, PTHREAD_PRIO_INHERIT);
+	pthread_mutex_init(&lock, &mutex_attr);
+	pthread_mutexattr_destroy(&mutex_attr);
+
+	// Deadlines shouldn't change if the time of day does.
+	pthread_condattr_t cond_attr;
+	pthread_condattr_init(&cond_attr);
+	pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC);
+	pthread_cond_init(&space, &cond_attr);
+	pthread_condattr_destroy(&cond_attr);
+}
+
+static void lock_queue(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, init_locks);
+	pthread_mutex_lock(&lock);
 }
 
 /*
@@ -75,10 +90,7 @@ void vis_queue_free(struct vis_item *first)
 
 void vis_queue_open(void)
 {
-	static pthread_once_t once = PTHREAD_ONCE_INIT;
-	pthread_once(&once, init_space);
-
-	pthread_mutex_lock(&lock);
+	lock_queue();
 	is_open = 1;
 	pthread_mutex_unlock(&lock);
 }
@@ -86,11 +98,11 @@ void vis_queue_open(void)
 // Discards anything left in the queue, and makes waiting writers give up.
 void vis_queue_close(void)
 {
-	pthread_mutex_lock(&lock);
+	lock_queue();
 
 	is_open = 0;
 
-	vis_queue_free(head);
+	struct vis_item *unused = head;
 	head = NULL;
 	tail = NULL;
 	item_count = 0;
@@ -98,6 +110,8 @@ void vis_queue_close(void)
 
 	pthread_cond_broadcast(&space);
 	pthread_mutex_unlock(&lock);
+
+	vis_queue_free(unused);
 }
 
 /*
@@ -107,7 +121,7 @@ void vis_queue_close(void)
  */
 void vis_queue_push(struct vis_queue_write *w)
 {
-	pthread_mutex_lock(&lock);
+	lock_queue();
 
 	// Writes larger than the whole queue have to fit when it's empty
 	int timed_out = 0;
@@ -146,7 +160,7 @@ void vis_queue_push(struct vis_queue_write *w)
 // Makes vis_queue_push return, if it's waiting for space.
 void vis_queue_interrupt(struct vis_queue_write *w)
 {
-	pthread_mutex_lock(&lock);
+	lock_queue();
 	w->interrupted = 1;
 	pthread_cond_broadcast(&space);
 	pthread_mutex_unlock(&lock);
@@ -155,7 +169,7 @@ void vis_queue_interrupt(struct vis_queue_write *w)
 // Returns the next item, which the caller must free, or NULL if there isn't one.
 struct vis_item *vis_queue_take(void)
 {
-	pthread_mutex_lock(&lock);
+	lock_queue();
 
 	struct vis_item *item = head;
 	if (item) {
@@ -176,7 +190,7 @@ struct vis_item *vis_queue_take(void)
 
 size_t vis_queue_count(void)
 {
-	pthread_mutex_lock(&lock);
+	lock_queue();
 	size_t count = item_count;
 	pthread_mutex_unlock(&lock);
 
@@ -194,7 +208,7 @@ void vis_queue_wait(void)
 		end.tv_nsec -= 1000000000;
 	}
 
-	pthread_mutex_lock(&lock);
+	lock_queue();
 	if (!head) {
 		pthread_cond_timedwait(&ready, &lock, &end);
 	}
