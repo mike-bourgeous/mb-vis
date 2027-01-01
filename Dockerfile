@@ -4,10 +4,18 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Second line: headers for the extension (keep in sync with CI's main.yml).
 # Third line: running and debugging GL; xvfb and Mesa's software renderer
 # allow opening a window without a display (xvfb-run -a COMMAND).
+# Fourth line: testing tools.  openbox, xdotool, and wmctrl are for testing windows
+# (KEYBOARD_SPECS in the README), ffmpeg is for recordings, and shellcheck is for
+# dock.sh.  ImageMagick, for screenshots and comparing pictures, is already in the
+# base image.
+# Fifth line: headers for building the gems of other projects that use mb-vis,
+# like mb-sound, to test them together.
 RUN apt-get -y update && apt-get -y upgrade && apt-get -y --no-install-recommends install \
 	build-essential bash-completion git pkgconf vim less ripgrep jq \
 	libgl-dev libglu-dev libglx-dev xorg-dev libfreetype-dev libpng-dev fonts-dejavu-core \
-	xvfb xauth x11-utils mesa-utils libgl1-mesa-dri libegl1 gdb valgrind
+	xvfb xauth x11-utils mesa-utils libgl1-mesa-dri libegl1 gdb valgrind \
+	openbox xdotool wmctrl ffmpeg shellcheck \
+	libsamplerate0-dev libasound2-dev libjack-jackd2-dev
 
 # GPU: with Docker's NVIDIA runtime these choose the driver libraries to mount
 # (graphics for GL and EGL, display for X11, utility for nvidia-smi).  Podman

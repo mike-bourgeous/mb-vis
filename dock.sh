@@ -193,11 +193,11 @@ listed_mounts()
 {
 	local line host ctr mode spec number=0
 	local path="(\"[^\"]*\"|'[^']*'|[^[:space:]\"']+)"
-	local format="^$path[[:space:]]+$path[[:space:]]+(ro|rw)([[:space:]]+#.*)?\$"
+	local format="^${path}[[:space:]]+${path}[[:space:]]+(ro|rw)([[:space:]]+#.*)?\$"
 	[[ -f "$LOCAL_MOUNTS" ]] || return 0
 	while read -r line || [[ -n "$line" ]]; do
 		number=$((number + 1))
-		host= ctr= mode=
+		host='' ctr='' mode=''
 		[[ -z "$line" || "$line" = \#* ]] && continue
 		if [[ "$line" =~ $format ]]; then
 			host="$(unquote "${BASH_REMATCH[1]}")"
