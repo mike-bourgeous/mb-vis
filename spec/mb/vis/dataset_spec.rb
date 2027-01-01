@@ -263,6 +263,13 @@ RSpec.describe(MB::Vis::Dataset, skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is
       expect(shown).to eq([1])
     end
 
+    it 'can push different numbers of points from the scratch dataset' do
+      [2000, 1, 600, 0, 3000].each do |count|
+        MB::Vis::FastGL.push('CLEAR', Numo::SFloat.ones(count, 8), 'DATASET 1 PUSH')
+        expect(dataset.state[:points].shape).to eq([count, 8])
+      end
+    end
+
     it 'accepts views of other arrays' do
       dataset.points = points(1, 2, 3, 4)[(0..).step(2), true]
       expect(shown).to eq([1, 3])

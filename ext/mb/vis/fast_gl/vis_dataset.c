@@ -607,7 +607,6 @@ void vis_copy_dataset(struct dataset *src, struct dataset *dest)
 // src to dest, then removes src's points (while preserving labels).
 void vis_push_dataset_points(struct dataset *src, struct dataset *dest)
 {
-	size_t new_count = MAX_NUM(src->num_points, dest->num_points);
 	size_t old_count = dest->num_points;
 	struct point *old_points = dest->points;
 
@@ -632,16 +631,8 @@ void vis_push_dataset_points(struct dataset *src, struct dataset *dest)
 	src->subset_start = 0;
 	src->subset_length = -1;
 
-	if (realloc_dataset(src, new_count)) {
-		ERROR_OUT("Error (re)allocating datapoints buffer on dataset %d for swapping\n", src->id);
-		free(src->points);
-		src->points = NULL;
-		src->num_points = 0;
-		src->num_valid_points = 0;
-	}
-
 	// Ensure push always clears the loading animation
-	if (dest->points == NULL && realloc_dataset(dest, new_count)) {
+	if (dest->points == NULL && realloc_dataset(dest, 0)) {
 		ERROR_OUT("Error allocating datapoints buffer on destination dataset %d after swapping\n", dest->id);
 		dest->num_points = 0;
 		dest->num_valid_points = 0;
@@ -663,11 +654,8 @@ void vis_push_dataset_labels(struct dataset *src, struct dataset *dest)
 
 }
 
-// Swaps the contents of the two datasets, grows the now-swapped src dataset to
-// be at least as large as its former contents, and clears the new src dataset
-// (sets its valid point count to zero).  If there is an error allocating
-// memory, the new src dataset will be freed, allowing a future call to grow
-// the dataset to try allocating again.
+// Swaps the contents of the two datasets, then clears src.  Its buffer only grows
+// again when points are added, because a copy of a large one would waste memory.
 //
 // Only data, subset range, and labels are pushed.  Transformation and clipping
 // region are left untouched.
