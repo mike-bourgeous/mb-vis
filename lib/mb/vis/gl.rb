@@ -76,11 +76,22 @@ module MB
 
       # Closes the window opened by #start, and waits for its thread to finish.
       # Does nothing if the user already closed the window.
-      def stop
+      #
+      # :drain - How many seconds to wait first for the window to handle
+      #          everything from FastGL.push (e.g. the end of a recording).
+      def stop(drain: 0)
+        deadline = now + drain
+        sleep 0.005 while running? && FastGL.pending.positive? && now < deadline
+
         @thread&.kill&.join
       ensure
         @thread = nil
       end
+
+      def now
+        Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+      private_class_method :now
 
       # Returns true if the window opened by #start is still open.
       def running?

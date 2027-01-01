@@ -1005,6 +1005,15 @@ static VALUE ruby_push(int argc, VALUE *argv, __attribute__((__unused__)) VALUE 
 }
 
 /*
+ * Returns the number of commands and groups of points from push that the
+ * window's thread hasn't started on yet.
+ */
+static VALUE ruby_pending(__attribute__((__unused__)) VALUE self)
+{
+	return SIZET2NUM(vis_queue_count());
+}
+
+/*
  * Stops the visualization system and deletes its pipe.
  */
 static VALUE ruby_vis_cleanup(__attribute__((__unused__)) VALUE self)
@@ -1040,6 +1049,7 @@ void Init_fast_gl(void)
 	rb_define_module_function(fast_gl, "vis_draw", ruby_vis_draw, 0);
 	rb_define_module_function(fast_gl, "vis_loop", ruby_vis_loop, 0);
 	rb_define_module_function(fast_gl, "push", ruby_push, -1);
+	rb_define_module_function(fast_gl, "pending", ruby_pending, 0);
 	rb_define_module_function(fast_gl, "vis_cleanup", ruby_vis_cleanup, 0);
 
 	RB_GC_GUARD(fast_gl); // TODO: remove when fast_gl is used

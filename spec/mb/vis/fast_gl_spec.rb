@@ -71,6 +71,12 @@ RSpec.describe(MB::Vis::FastGL) do
       expect(described_class.push('CLEAR', many_points, timeout: 0)).to be(false)
     end
 
+    it 'can finish everything before closing' do
+      200.times { described_class.push("LOCK_FRAMES\nFRAME") }
+      MB::Vis::GL.stop(drain: 10)
+      expect(described_class.pending).to eq(0)
+    end
+
     it 'returns true if there is space' do
       expect(described_class.push('CLEAR', timeout: 0)).to be(true)
     end
