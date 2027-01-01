@@ -80,12 +80,17 @@ module MB
       # :drain - How many seconds to wait first for the window to handle
       #          everything from FastGL.push (e.g. the end of a recording).
       def stop(drain: 0)
-        deadline = now + drain
-        sleep 0.005 while running? && FastGL.pending.positive? && now < deadline
-
+        self.drain(drain)
         @thread&.kill&.join
       ensure
         @thread = nil
+      end
+
+      # Waits up to +timeout+ seconds for the window to handle everything from
+      # FastGL.push.
+      def drain(timeout)
+        deadline = now + timeout
+        sleep 0.005 while running? && FastGL.pending.positive? && now < deadline
       end
 
       # Waits for the user to close the window opened by #start, e.g. at the end
