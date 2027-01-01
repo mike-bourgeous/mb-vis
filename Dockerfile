@@ -18,6 +18,11 @@ ENV NVIDIA_DRIVER_CAPABILITIES=graphics,display,utility
 COPY .bash_aliases /root/.bash_aliases
 COPY .bashrc /root/.bashrc
 
+# Compile outside of /app, which is shared with the host, so the host and the
+# container don't overwrite each other's files (see Rakefile)
+ENV MB_VIS_BUILD_DIR=/build
+ENV RUBYLIB=/build/lib
+
 # (.dockerignore keeps tmp/, compiled files, and private folders out)
 RUN mkdir /app
 COPY . /app
