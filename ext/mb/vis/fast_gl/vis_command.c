@@ -459,6 +459,13 @@ static void set_camera(char *line)
 
 	vis_set_camera_pos(&vis_state.camera, x, y, yspan);
 	vis_set_camera_rot(&vis_state.camera, xr, yr, zr);
+
+	vis_state.camera.orig.xtrans = x;
+	vis_state.camera.orig.ytrans = y;
+	vis_state.camera.orig.yspan = yspan;
+	vis_state.camera.orig.xrot = xr;
+	vis_state.camera.orig.yrot = yr;
+	vis_state.camera.orig.zrot = zr;
 }
 
 static void spin_camera(char *line)
@@ -1122,17 +1129,18 @@ void vis_fifo_read_loop(void)
 				keep_reading = 0;
 			} else if(!nl_strstart(line, "FOV ")) {
 				// FIXME: this seems to be setting FOV to twice the given value (FOV 90 causes image to flip)
-				// FIXME: the copies to .orig include user modifications to the camera.  the
-				// ideal would be to have separate command and UI cameras which get added
+				// Only save what the command set, so .orig doesn't include changes made
+				// by the user.  TODO: the ideal would be to have separate command and UI
+				// cameras which get added
 				vis_set_camera_fov(&vis_state.camera, atof(line + 4));
-				vis_state.camera.orig = vis_state.camera.input;
+				vis_state.camera.orig.fov = vis_state.camera.input.fov;
 			} else if(!nl_strstart(line, "CAMERA ")) {
 				set_camera(line);
-				vis_state.camera.orig = vis_state.camera.input;
 			} else if(!nl_strstart(line, "SPIN ")) {
 				spin_camera(line);
 			} else if(!nl_strstart(line, "ZOOM ")) {
 				vis_set_camera_zoom(&vis_state.camera, -atof(line + 5));
+				vis_state.camera.orig.zoom = vis_state.camera.input.zoom;
 			} else if(!strcmp(line, "HOME\n")) {
 				vis_reset_camera(&vis_state.camera);
 			} else if(!nl_strstart(line, "RECORD ")) {

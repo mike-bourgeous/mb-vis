@@ -56,25 +56,49 @@ void vis_reset_camera(struct camera *camera)
 
 	camera->orig = camera->input;
 
-	vis_restore_camera(camera);
+	// Rotational velocity needs to be zero for the reset to work
+	for(size_t i = 0; i < CAM_BUF_SIZE; i++) {
+		camera->buffer[i].xrv = 0;
+		camera->buffer[i].yrv = 0;
+		camera->buffer[i].zrv = 0;
+	}
+	camera->sum.xrv = 0;
+	camera->sum.yrv = 0;
+	camera->sum.zrv = 0;
+}
+
+// Returns the rotation to use now so that the camera will land on the target
+// rotation after coasting by the given angle, turning in whichever direction
+// is closest to the current rotation.
+static float landing_angle(float current, float target, float coast)
+{
+	return current + vis_clamp_angle(target - coast - current, NULL);
 }
 
 // Undoes changes made by the user, returning to the state set by the last
-// camera command.
+// camera command.  A spinning camera slows down gradually.
 void vis_restore_camera(struct camera *camera)
 {
-	camera->input = camera->orig;
+	struct camera_state current = camera->input;
+	float xcoast = 0, ycoast = 0, zcoast = 0;
 
-	// Smoothed rotational velocity has to change immediately, or it would
-	// keep rotating the camera away from the restored rotation
+	// The moving average of rotational velocity will keep rotating the
+	// camera until old velocities leave the buffer.  Each velocity is used
+	// once for every frame it has left, except for the oldest, which is
+	// replaced before it can be used again.
 	for(size_t i = 0; i < CAM_BUF_SIZE; i++) {
-		camera->buffer[i].xrv = camera->input.xrv;
-		camera->buffer[i].yrv = camera->input.yrv;
-		camera->buffer[i].zrv = camera->input.zrv;
+		struct camera_state *old = &camera->buffer[(camera->buf_ptr + i) % CAM_BUF_SIZE];
+		float weight = (float)i / CAM_BUF_SIZE;
+
+		xcoast += (old->xrv - camera->orig.xrv) * weight;
+		ycoast += (old->yrv - camera->orig.yrv) * weight;
+		zcoast += (old->zrv - camera->orig.zrv) * weight;
 	}
-	camera->sum.xrv = camera->input.xrv * CAM_BUF_SIZE;
-	camera->sum.yrv = camera->input.yrv * CAM_BUF_SIZE;
-	camera->sum.zrv = camera->input.zrv * CAM_BUF_SIZE;
+
+	camera->input = camera->orig;
+	camera->input.xrot = landing_angle(current.xrot, camera->orig.xrot, xcoast);
+	camera->input.yrot = landing_angle(current.yrot, camera->orig.yrot, ycoast);
+	camera->input.zrot = landing_angle(current.zrot, camera->orig.zrot, zcoast);
 }
 
 // If preserve_scale is zero, then the zoom will change to make the plane at
