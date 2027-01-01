@@ -190,6 +190,22 @@ RSpec.describe(MB::Vis::FastGL) do
       )
     end
 
+    %w[CUBE PLANE WALL POLAR].product([0, -0.5, 1e-9]).each do |mode, step|
+      it "can draw a #{mode} grid with a step of #{step}" do
+        range = "-1 0 1 #{step}"
+        described_class.push("DATASET 1 GRID #{mode} #{range} #{range} #{range} 1 1 1 1 1 1")
+        expect { 3.times { described_class.state(timeout: 3) } }.not_to raise_error
+      end
+    end
+
+    %w[NORMAL WALL].product([0, -0.5, 1e-9]).each do |mode, step|
+      it "can draw #{mode} axes with a step of #{step}" do
+        range = "-1 0 1 #{step}"
+        described_class.push("DATASET 1 AXES #{mode} #{range} #{range} #{range} 1 1 1 1")
+        expect { 3.times { described_class.state(timeout: 3) } }.not_to raise_error
+      end
+    end
+
     it 'returns grids as they were sent' do
       expect(dataset('GRID CUBE 0 1 2 3 4 5 6 7 8 9 10 11 1 0 0 0 0 1')[:grid]).to match(
         hash_including(x: [0, 1, 2, 3], y: [4, 5, 6, 7], z: [8, 9, 10, 11], walls: %i[left top])

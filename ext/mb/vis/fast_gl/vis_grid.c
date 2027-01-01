@@ -1,6 +1,8 @@
 
 #include "vis.h"
 
+#include <float.h>
+
 void vis_reset_axes(struct axes *axes)
 {
 	*axes = (struct axes) {
@@ -76,6 +78,29 @@ void vis_reset_grid(struct grid *grid)
 
 
 
+// The most lines to draw in each direction, for steps that are too small by mistake
+#define MAX_GRID_LINES 10000
+#define MAX_CUBE_LINES 1000 // Draws the square of this
+
+static float axis_range(float min, float center, float max)
+{
+	return fmaxf(fabsf(max - min), fmaxf(fabsf(max - center), fabsf(center - min)));
+}
+
+// Returns the step, or 0 if it would take forever (or nearly so) to draw.
+static float safe_step(float min, float center, float max, float step, float max_lines)
+{
+	float range = axis_range(min, center, max);
+	float largest = fmaxf(fabsf(center), fmaxf(fabsf(min), fabsf(max)));
+
+	// Adding a step that is too small doesn't change a large float
+	if (!(step > 0) || range / step > max_lines || step <= largest * FLT_EPSILON) {
+		return 0;
+	}
+
+	return step;
+}
+
 #define GRID_LOOP(g, d, add_max, min_inclusive, max_inclusive, block) do { \
 	float d##_blw = trunc((g->d##center - g->d##min) / g->d##step); /* ticks below */ \
 	float d##_abv = trunc((g->d##max + add_max - g->d##center) / g->d##step); /* ticks above */ \
@@ -99,6 +124,10 @@ void vis_reset_grid(struct grid *grid)
 
 static void cube_loop(float a_min, float a_center, float a_max, float a_step, float b_min, float b_center, float b_max, float b_step, struct grid *grid, void (*cb)(struct grid *, float, float))
 {
+	// Without a step (see safe_step), only draw the center and the edges
+	a_step = a_step > 0 ? a_step : axis_range(a_min, a_center, a_max);
+	b_step = b_step > 0 ? b_step : axis_range(b_min, b_center, b_max);
+
 	for(float a = a_center; a < a_max + a_step; a += a_step) {
 		a = MIN(a, a_max);
 		for(float b = b_center; b < b_max + b_step; b += b_step) {
@@ -378,8 +407,16 @@ static void draw_grid_polar(struct grid *g)
 	glEnd();
 }
 
-static void draw_grid_lines(struct grid *g)
+static void draw_grid_lines(struct grid *original)
 {
+	struct grid safe = *original;
+	struct grid *g = &safe;
+	float max_lines = g->mode == GRID_CUBE ? MAX_CUBE_LINES : MAX_GRID_LINES;
+
+	g->xstep = safe_step(g->xmin, g->xcenter, g->xmax, g->xstep, max_lines);
+	g->ystep = safe_step(g->ymin, g->ycenter, g->ymax, g->ystep, max_lines);
+	g->zstep = safe_step(g->zmin, g->zcenter, g->zmax, g->zstep, max_lines);
+
 	switch(g->mode) {
 		case GRID_CUBE:
 			draw_grid_cube(g);
@@ -631,8 +668,15 @@ static void draw_axes_wall(struct dataset *data, struct axes *a)
 	glLineWidth(1);
 }
 
-static void draw_axes_lines(struct dataset *data, struct axes *a)
+static void draw_axes_lines(struct dataset *data, struct axes *original)
 {
+	struct axes safe = *original;
+	struct axes *a = &safe;
+
+	a->xstep = safe_step(a->xmin, a->xcenter, a->xmax, a->xstep, MAX_GRID_LINES);
+	a->ystep = safe_step(a->ymin, a->ycenter, a->ymax, a->ystep, MAX_GRID_LINES);
+	a->zstep = safe_step(a->zmin, a->zcenter, a->zmax, a->zstep, MAX_GRID_LINES);
+
 	switch(a->mode) {
 		case AXES_NORMAL:
 			draw_axes_full(data, a);
