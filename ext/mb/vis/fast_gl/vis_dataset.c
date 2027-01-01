@@ -780,25 +780,31 @@ void vis_set_dataset_axes(struct dataset *data, struct axes *axes)
 }
 
 // Skips all ongoing smoothing animations (s_* variables on struct dataset).
-void vis_jump_dataset(struct dataset *data)
+void vis_jump_dataset(struct dataset *data, enum vis_jump which)
 {
-	data->s_visible = data->visible;
-
-	data->s_x = data->x;
-	data->s_y = data->y;
-	data->s_z = data->z;
-
-	data->s_pre_xr = data->pre_xrot;
-	data->s_pre_yr = data->pre_yrot;
-	data->s_pre_zr = data->pre_zrot;
-
-	data->s_xs = data->xscale;
-	data->s_ys = data->yscale;
-	data->s_zs = data->zscale;
-
-	data->s_xr = data->xrot;
-	data->s_yr = data->yrot;
-	data->s_zr = data->zrot;
+	if (which & JUMP_VISIBLE) {
+		data->s_visible = data->visible;
+	}
+	if (which & JUMP_POSITION) {
+		data->s_x = data->x;
+		data->s_y = data->y;
+		data->s_z = data->z;
+	}
+	if (which & JUMP_PRE_ROTATION) {
+		data->s_pre_xr = data->pre_xrot;
+		data->s_pre_yr = data->pre_yrot;
+		data->s_pre_zr = data->pre_zrot;
+	}
+	if (which & JUMP_SCALE) {
+		data->s_xs = data->xscale;
+		data->s_ys = data->yscale;
+		data->s_zs = data->zscale;
+	}
+	if (which & JUMP_ROTATION) {
+		data->s_xr = data->xrot;
+		data->s_yr = data->yrot;
+		data->s_zr = data->zrot;
+	}
 }
 
 void vis_move_dataset(struct dataset *data, int relative, float x, float y, float z)
@@ -931,7 +937,7 @@ void vis_reset_dataset_clip(struct dataset *data)
 }
 
 // Sets the dataset's clipping region to the given clip parameters.
-void vis_set_dataset_clip(struct dataset *data, struct clip *clip)
+void vis_set_dataset_clip(struct dataset *data, const struct clip *clip)
 {
 	data->clip = *clip;
 }
@@ -1029,6 +1035,61 @@ void vis_dataset_remove_end(struct dataset *dest, size_t count)
 	}
 
 	dest->num_valid_points -= count;
+}
+
+// This can't be a memcpy because datapoint is just one element of a larger union
+static void write_points(struct point *out, const struct datapoint *points, size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		out[i].p = points[i];
+		out[i].p.z = -out[i].p.z; // data uses positive Z, viewport is set up to use negative Z
+		out[i].point_type = POINT_DATA;
+	}
+}
+
+// Adds points to the end of the dataset.  Returns nonzero on error.
+int vis_append_points(struct dataset *data, const struct datapoint *points, size_t count)
+{
+	if (vis_grow_dataset(data, count)) {
+		ERROR_OUT("Error allocating memory for %zu points\n", count);
+		return -1;
+	}
+
+	write_points(data->points + data->num_valid_points, points, count);
+	data->num_valid_points += count;
+	data->points_changed = 1;
+
+	return 0;
+}
+
+// Adds points to the start of the dataset.  Returns nonzero on error.
+int vis_prepend_points(struct dataset *data, const struct datapoint *points, size_t count)
+{
+	if (vis_grow_dataset(data, count)) {
+		ERROR_OUT("Error allocating memory for %zu points\n", count);
+		return -1;
+	}
+
+	memmove(data->points + count, data->points, sizeof(struct point) * data->num_valid_points);
+	write_points(data->points, points, count);
+	data->num_valid_points += count;
+	data->points_changed = 1;
+
+	return 0;
+}
+
+// Replaces all of the dataset's points, including any breaks, grids, and axes
+// between them.  Keeps everything else, like labels and the subset.
+void vis_set_dataset_points(struct dataset *data, const struct datapoint *points, size_t count)
+{
+	data->num_valid_points = 0;
+	data->has_grid = 0;
+	data->has_axes = 0;
+	data->current_grid = NULL;
+	data->current_axes = NULL;
+	data->points_changed = 1;
+
+	vis_append_points(data, points, count);
 }
 
 // Appends all of the points in src to the end of dest, then clears src.  Does

@@ -55,8 +55,19 @@ static void append_commands(struct vis_queue_write *w, VALUE command)
 	RB_GC_GUARD(command);
 }
 
-// Adds a copy of an NArray of points to a write.
-static void append_points(struct vis_queue_write *w, VALUE points)
+// Adds an item with the given number of zeroed bytes to a write, or raises an error.
+struct vis_item *push_new_item(struct vis_queue_write *w, size_t bytes)
+{
+	struct vis_item *item = vis_queue_alloc(bytes, 0);
+	append_item(w, item);
+	return item;
+}
+
+/*
+ * Returns an NArray for copy_points, and sets count to its number of points.
+ * Raises an error if it has the wrong shape.
+ */
+VALUE cast_points(VALUE points, size_t *count)
 {
 	points = rb_funcall(numo_cSFloat, rb_intern("cast"), 1, points);
 
@@ -64,21 +75,23 @@ static void append_points(struct vis_queue_write *w, VALUE points)
 		rb_raise(rb_eArgError, "Points must have 2 dimensions, with 8 columns (x, y, z, r, g, b, a, disconnect)");
 	}
 
-	size_t count = RNARRAY_SHAPE(points)[0];
+	*count = RNARRAY_SHAPE(points)[0];
+	if (*count > 0 && !RTEST(nary_check_contiguous(points))) {
+		points = nary_dup(points);
+	}
+
+	return points;
+}
+
+// Copies points from a result of cast_points.
+void copy_points(struct datapoint *out, VALUE points, size_t count)
+{
 	if (count == 0) {
 		return;
 	}
 
-	if (!RTEST(nary_check_contiguous(points))) {
-		points = nary_dup(points);
-	}
-
 	const float *in = (const float *)(nary_get_pointer_for_read(points) + nary_get_offset(points));
 
-	struct vis_item *item = vis_queue_alloc(0, count);
-	append_item(w, item);
-
-	struct datapoint *out = (struct datapoint *)item->data;
 	for (size_t i = 0; i < count; i++, in += 8) {
 		out[i] = (struct datapoint){
 			.x = in[0], .y = in[1], .z = in[2],
@@ -90,11 +103,26 @@ static void append_points(struct vis_queue_write *w, VALUE points)
 	RB_GC_GUARD(points);
 }
 
+// Adds a copy of an NArray of points to a write.
+static void append_points(struct vis_queue_write *w, VALUE points)
+{
+	size_t count;
+	points = cast_points(points, &count);
+	if (count == 0) {
+		return;
+	}
+
+	struct vis_item *item = vis_queue_alloc(0, count);
+	append_item(w, item);
+	copy_points((struct datapoint *)item->data, points, count);
+}
+
 struct push_args {
 	struct vis_queue_write w;
 	struct timespec deadline;
 	int keep_gvl; // For pushes that don't wait, since getting the GVL back can take a while
-	VALUE items;
+	void (*append)(struct vis_queue_write *w, VALUE data);
+	VALUE data;
 };
 
 /*
@@ -122,16 +150,7 @@ static VALUE push_body(VALUE data)
 	struct push_args *args = (struct push_args *)data;
 	struct vis_queue_write *w = &args->w;
 
-	for (long i = 0; i < RARRAY_LEN(args->items); i++) {
-		VALUE item = RARRAY_AREF(args->items, i);
-
-		if (RB_TYPE_P(item, T_STRING)) {
-			append_commands(w, item);
-		} else {
-			append_points(w, item);
-		}
-	}
-
+	args->append(w, args->data);
 	if (w->count == 0) {
 		return Qtrue;
 	}
@@ -176,6 +195,39 @@ int set_deadline(struct timespec *deadline, VALUE timeout)
 }
 
 /*
+ * Calls append to add items to a write, then adds them all to the queue, waiting
+ * up to timeout (nil for no limit) for space.  Returns true, or false if there
+ * wasn't enough space in time.
+ */
+VALUE push_items(void (*append)(struct vis_queue_write *w, VALUE data), VALUE data, VALUE timeout)
+{
+	struct push_args args = { .append = append, .data = data };
+
+	if (!NIL_P(timeout)) {
+		args.keep_gvl = set_deadline(&args.deadline, timeout);
+		args.w.deadline = &args.deadline;
+	}
+
+	VALUE added = rb_ensure(push_body, (VALUE)&args, push_ensure, (VALUE)&args);
+	RB_GC_GUARD(data);
+
+	return added;
+}
+
+static void append_commands_and_points(struct vis_queue_write *w, VALUE items)
+{
+	for (long i = 0; i < RARRAY_LEN(items); i++) {
+		VALUE item = RARRAY_AREF(items, i);
+
+		if (RB_TYPE_P(item, T_STRING)) {
+			append_commands(w, item);
+		} else {
+			append_points(w, item);
+		}
+	}
+}
+
+/*
  * call-seq:
  *   push(*items, timeout: nil) -> true or false
  *
@@ -201,20 +253,14 @@ int set_deadline(struct timespec *deadline, VALUE timeout)
  */
 VALUE ruby_push(int argc, VALUE *argv, __attribute__((__unused__)) VALUE self)
 {
-	struct push_args args = { 0 };
-	VALUE options, timeout = Qundef;
+	VALUE items, options, timeout = Qundef;
 
-	rb_scan_args(argc, argv, "*:", &args.items, &options);
+	rb_scan_args(argc, argv, "*:", &items, &options);
 	if (!NIL_P(options)) {
 		rb_get_kwargs(options, (ID[]){ rb_intern("timeout") }, 0, 1, &timeout);
 	}
 
-	if (timeout != Qundef && !NIL_P(timeout)) {
-		args.keep_gvl = set_deadline(&args.deadline, timeout);
-		args.w.deadline = &args.deadline;
-	}
-
-	return rb_ensure(push_body, (VALUE)&args, push_ensure, (VALUE)&args);
+	return push_items(append_commands_and_points, items, timeout == Qundef ? Qnil : timeout);
 }
 
 /*

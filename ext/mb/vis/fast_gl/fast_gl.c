@@ -328,6 +328,7 @@ void Init_fast_gl(void)
 	rb_define_module_function(fast_gl, "vis_draw", ruby_vis_draw, 0);
 	rb_define_module_function(fast_gl, "vis_loop", ruby_vis_loop, 0);
 	rb_define_module_function(fast_gl, "push", ruby_push, -1);
+	rb_define_module_function(fast_gl, "update_dataset", ruby_update_dataset, -1);
 	rb_define_module_function(fast_gl, "pending", ruby_pending, 0);
 	rb_define_module_function(fast_gl, "state", ruby_state, -1);
 	rb_define_module_function(fast_gl, "vis_cleanup", ruby_vis_cleanup, 0);

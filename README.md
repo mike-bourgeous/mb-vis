@@ -30,10 +30,22 @@ points = Numo::SFloat[
   [0, -0.5, 0, 0, 1, 0, 1, 0],
   [0.5, 0.5, 0, 0, 0, 1, 1, 0]
 ]
-MB::Vis::FastGL.push('CLEAR', points, 'DATASET 1 PUSH')
+
+dataset = MB::Vis.dataset(1)
+dataset.update(points: points, draw: :lines, thickness: 5)
+dataset.turn(y: 45)
 
 sleep 5
 MB::Vis::GL.stop
+```
+
+See `lib/mb/vis/dataset.rb` for everything that can be changed.
+
+Labels, grids, axes, and the camera don't have methods yet.  Use commands for
+those, which are sent in order with other changes:
+
+```ruby
+MB::Vis::FastGL.push('CAMERA 0 0 3 20 30 0')
 ```
 
 To see what the window is displaying, including everything that was pushed so

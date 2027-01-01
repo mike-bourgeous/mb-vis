@@ -155,8 +155,8 @@ RSpec.describe(MB::Vis::FastGL) do
       )
     end
 
-    it 'returns clipping as it was sent' do
-      expect(dataset('CLIP -1 1 - - 0 -')[:clip]).to eq({ x: [-1, 1], y: [nil, nil], z: [0, nil], labels: false })
+    it 'returns clipping in the same direction as points, unlike the CLIP command' do
+      expect(dataset('CLIP -1 1 - - 0.5 -')[:clip]).to eq({ x: [-1, 1], y: [nil, nil], z: [nil, -0.5], labels: false })
     end
 
     it 'returns the camera' do

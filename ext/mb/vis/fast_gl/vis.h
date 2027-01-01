@@ -223,6 +223,20 @@ enum vector_axis {
 	VECTOR_Z_AXIS
 };
 
+// Which transforms vis_jump_dataset finishes right away
+enum vis_jump {
+	JUMP_VISIBLE = 1,
+	JUMP_POSITION = 2,
+	JUMP_SCALE = 4,
+	JUMP_ROTATION = 8,
+	JUMP_PRE_ROTATION = 16,
+	JUMP_ALL = 31,
+};
+
+// IDs of datasets that always exist (also 0)
+#define VIS_SCRATCH_ID -1
+#define VIS_OVERLAY_ID -100
+
 // Clipping volume for a dataset, in dataset coordinate space
 struct clip {
 	float xmin, xmax;
@@ -421,7 +435,7 @@ void vis_set_dataset_grid(struct dataset *data, struct grid *grid, int preserve_
 void vis_set_dataset_grid_color(struct dataset *data, float r, float g, float b, float a);
 void vis_set_dataset_axes(struct dataset *data, struct axes *axes);
 
-void vis_jump_dataset(struct dataset *data);
+void vis_jump_dataset(struct dataset *data, enum vis_jump which);
 void vis_move_dataset(struct dataset *data, int relative, float x, float y, float z);
 void vis_scale_dataset(struct dataset *data, int relative, float xs, float ys, float zs);
 void vis_rotate_dataset(struct dataset *data, int relative, int immediate, float xr, float yr, float zr);
@@ -432,7 +446,7 @@ void vis_unapply_dataset_scalerot(struct dataset *data, int scale, int rot);
 void vis_set_dataset_parent(struct dataset *data, struct dataset *parent);
 
 void vis_reset_dataset_clip(struct dataset *data);
-void vis_set_dataset_clip(struct dataset *data, struct clip *clip);
+void vis_set_dataset_clip(struct dataset *data, const struct clip *clip);
 
 void vis_set_dataset_visible(struct dataset *data, float visible);
 void vis_set_dataset_idle_speed(struct dataset *data, float speed);
@@ -441,6 +455,10 @@ void vis_set_dataset_thickness(struct dataset *data, float thickness);
 void vis_set_dataset_color_mode(struct dataset *data, enum color_mode mode);
 void vis_set_dataset_depth_func(struct dataset *data, GLenum depth_func, unsigned int clear);
 void vis_set_dataset_stipple(struct dataset *data, int enabled);
+
+void vis_set_dataset_points(struct dataset *data, const struct datapoint *points, size_t count);
+int vis_append_points(struct dataset *data, const struct datapoint *points, size_t count);
+int vis_prepend_points(struct dataset *data, const struct datapoint *points, size_t count);
 
 void vis_append_dataset(struct dataset *src, struct dataset *dest);
 void vis_append_shift_dataset(struct dataset *src, struct dataset *dest);
@@ -475,6 +493,7 @@ struct vis_state_request;
 struct vis_item {
 	struct vis_item *next;
 	struct vis_state_request *request; // If not NULL, copies the state instead of running a command
+	void (*run)(const void *data); // If not NULL, called with the data in the window's thread
 	size_t bytes; // Size of the data
 	size_t num_points; // Number of struct datapoint in the data, or 0 if it's a line of text
 	char data[];
@@ -517,8 +536,26 @@ VALUE ruby_state(int argc, VALUE *argv, VALUE self);
 /* From vis_push.c */
 int set_deadline(struct timespec *deadline, VALUE timeout);
 void push_write(struct vis_queue_write *w, int keep_gvl);
+VALUE push_items(void (*append)(struct vis_queue_write *w, VALUE data), VALUE data, VALUE timeout);
+struct vis_item *push_new_item(struct vis_queue_write *w, size_t bytes);
+VALUE cast_points(VALUE points, size_t *count);
+void copy_points(struct datapoint *out, VALUE points, size_t count);
 VALUE ruby_push(int argc, VALUE *argv, VALUE self);
 VALUE ruby_pending(VALUE self);
+
+/* From vis_changes.c */
+struct vis_name {
+	const char *name; // NULL for the end of a list
+	int value;
+};
+
+extern const struct vis_name vis_draw_modes[];
+extern const struct vis_name vis_color_modes[];
+extern const struct vis_name vis_depth_funcs[];
+extern const struct vis_name vis_axis_names[];
+
+VALUE vis_name_symbol(const struct vis_name *names, int value);
+VALUE ruby_update_dataset(int argc, VALUE *argv, VALUE self);
 
 /* From util.c */
 float vis_clamp_angle(float angle, float *overage_out);

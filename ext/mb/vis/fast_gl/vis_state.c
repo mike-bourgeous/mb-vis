@@ -76,7 +76,7 @@ static void free_state_copy(struct state_copy *copy)
 }
 
 // Returns nonzero if there isn't enough memory.
-static int copy_points(struct dataset *data, struct dataset_copy *copy)
+static int copy_dataset_points(struct dataset *data, struct dataset_copy *copy)
 {
 	size_t count = data->num_valid_points;
 	size_t num_changes = 0;
@@ -157,7 +157,7 @@ static int copy_dataset(struct dataset *data, struct dataset_copy *copy)
 		copy->parent_id = data->parent->id;
 	}
 
-	return copy_points(data, copy) || copy_labels(data, copy);
+	return copy_dataset_points(data, copy) || copy_labels(data, copy);
 }
 
 // Returns a copy for free_state_copy, or NULL if there isn't enough memory.  Only
@@ -313,47 +313,13 @@ static VALUE floats(int count, const float *values)
 
 static VALUE draw_mode_symbol(enum draw_mode mode)
 {
-	switch (mode) {
-		case DRAW_CURRENT: return symbol("current");
-		case DRAW_DEFAULT: return symbol("default");
-		case DRAW_POINTS: return symbol("points");
-		case DRAW_LINES: return symbol("lines");
-		case DRAW_TRIANGLES: return symbol("triangles");
-		case DRAW_FAN: return symbol("triangle_fan");
-		case DRAW_QUADS: return symbol("quads");
-		case DRAW_INVALID: break;
-	}
-
-	return Qnil;
+	return mode == DRAW_CURRENT ? symbol("current") : vis_name_symbol(vis_draw_modes, mode);
 }
 
 static VALUE color_mode_value(enum color_mode mode)
 {
-	switch (mode) {
-		case COLOR_NORMAL: return symbol("normal");
-		case COLOR_HUE: return symbol("hue");
-		case COLOR_FADE: return symbol("fade");
-		case COLOR_HUE_FADE: return symbol("hue_fade");
-		case COLOR_ALPHA: return symbol("alpha");
-	}
-
-	return INT2NUM(mode); // Other combinations
-}
-
-static VALUE depth_symbol(GLenum func)
-{
-	switch (func) {
-		case GL_ALWAYS: return symbol("always");
-		case GL_NEVER: return symbol("never");
-		case GL_GREATER: return symbol("greater");
-		case GL_GEQUAL: return symbol("gequal");
-		case GL_EQUAL: return symbol("equal");
-		case GL_NOTEQUAL: return symbol("notequal");
-		case GL_LEQUAL: return symbol("lequal");
-		case GL_LESS: return symbol("less");
-	}
-
-	return Qnil;
+	VALUE name = vis_name_symbol(vis_color_modes, mode);
+	return NIL_P(name) ? INT2NUM(mode) : name; // Other combinations don't have names
 }
 
 static VALUE grid_hash(const struct grid *g)
@@ -485,21 +451,19 @@ static VALUE clip_hash(const struct clip *c)
 	VALUE hash = rb_hash_new();
 	set(hash, "x", clip_range(c->have_xmin, c->xmin, c->have_xmax, c->xmax));
 	set(hash, "y", clip_range(c->have_ymin, c->ymin, c->have_ymax, c->ymax));
-	set(hash, "z", clip_range(c->have_zmin, c->zmin, c->have_zmax, c->zmax)); // Not flipped by commands
+	set(hash, "z", clip_range(c->have_zmax, FLIP(c->zmax), c->have_zmin, FLIP(c->zmin))); // The CLIP command doesn't flip these
 	set(hash, "labels", boolean(c->clip_labels));
 	return hash;
 }
 
 static VALUE vectors_hash(const struct dataset *d)
 {
-	static const char * const axes[] = { "x", "y", "z" };
-
 	if (d->vector_interval <= 0) {
 		return Qnil;
 	}
 
 	VALUE hash = rb_hash_new();
-	set(hash, "axis", symbol(axes[d->vector_axis]));
+	set(hash, "axis", vis_name_symbol(vis_axis_names, d->vector_axis));
 	set(hash, "offset", SSIZET2NUM(d->vector_offset));
 	set(hash, "interval", SSIZET2NUM(d->vector_interval));
 	set(hash, "thickness", d->vector_thickness < 1 ? Qnil : DBL2NUM(d->vector_thickness));
@@ -548,7 +512,7 @@ static VALUE dataset_hash(const struct dataset_copy *copy)
 	set(hash, "thickness", DBL2NUM(d->thickness));
 	set(hash, "stipple", boolean(d->stipple));
 	set(hash, "color", color_mode_value(d->color_mode));
-	set(hash, "depth", depth_symbol(d->depth_func));
+	set(hash, "depth", vis_name_symbol(vis_depth_funcs, d->depth_func));
 	set(hash, "clear_depth", boolean(d->clear_depth));
 	set(hash, "idle_speed", DBL2NUM(d->idle_speed));
 	set(hash, "subset", has_subset ?

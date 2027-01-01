@@ -51,8 +51,8 @@ int vis_init(void)
 	}
 
 	vis_init_dataset(&vis_state.current_data, 0);
-	vis_init_dataset(&vis_state.new_data, -1);
-	vis_init_dataset(&vis_state.overlay, -100);
+	vis_init_dataset(&vis_state.new_data, VIS_SCRATCH_ID);
+	vis_init_dataset(&vis_state.overlay, VIS_OVERLAY_ID);
 	vis_clear_dataset(&vis_state.overlay);
 	vis_set_dataset_axes(&vis_state.overlay, &(struct axes){.mode = AXES_NONE});
 	vis_set_dataset_grid(&vis_state.overlay, &(struct grid){.mode = GRID_NONE}, 0);

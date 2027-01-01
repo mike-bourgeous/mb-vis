@@ -12,6 +12,9 @@ Gemspec/DevelopmentDependencies:
 Metrics/ParameterLists:
   Enabled: false
 
+Naming/MethodParameterName:
+  AllowedNames: [id, x, y, z]
+
 Style/FetchEnvVar:
   Enabled: false
 

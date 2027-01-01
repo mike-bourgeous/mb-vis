@@ -42,25 +42,6 @@ static void add_datapoint(char *line)
 	vis_state.new_data.num_valid_points++;
 }
 
-// Add an array of points to the dataset
-static void add_points(const struct datapoint *points, size_t count)
-{
-	if (vis_grow_dataset(&vis_state.new_data, count)) {
-		ERROR_OUT("Error allocating memory for %zu points\n", count);
-		return;
-	}
-
-	// This can't be a single memcpy because datapoint is just one element of a larger union
-	struct point *p = &vis_state.new_data.points[vis_state.new_data.num_valid_points];
-	for (size_t i = 0; i < count; i++, p++) {
-		p->p = points[i];
-		p->p.z = -p->p.z; // data uses positive Z, viewport is set up to use negative Z
-		p->point_type = POINT_DATA;
-	}
-
-	vis_state.new_data.num_valid_points += count;
-}
-
 // Add a new breakpoint to the dataset, with optional point/line size
 static void add_break(enum draw_mode mode, char *args) {
 	if(vis_grow_dataset(&vis_state.new_data, 1)) {
@@ -809,7 +790,7 @@ static void vis_dataset_command(char *line)
 		return;
 	}
 
-	if (id == -1) {
+	if (id == VIS_SCRATCH_ID) {
 		ERROR_OUT("Invalid dataset ID: %d\n", id);
 		return;
 	}
@@ -826,7 +807,7 @@ static void vis_dataset_command(char *line)
 	// list mutex will be needed.  In that case, individual dataset locking
 	// is probably not needed.
 	struct dataset *data;
-	if (id == -100) {
+	if (id == VIS_OVERLAY_ID) {
 		data = &vis_state.overlay;
 	} else {
 		data = vis_find_or_create_dataset(id);
@@ -920,7 +901,7 @@ static void vis_dataset_command(char *line)
 		// Could also be interesting to allow "dragging" or "pushing" a dataset away
 		// from its natural resting state and then releasing it, kind of like stretching
 		// and then letting go of a rubber sheet
-		vis_jump_dataset(data);
+		vis_jump_dataset(data, JUMP_ALL);
 	} else if (!strcmp(command, "POS")) {
 		move_dataset(data, 0, args);
 	} else if (!strcmp(command, "MOVE")) {
@@ -1162,8 +1143,10 @@ static int run_queue_item(struct vis_item *item)
 
 	if (item->request) {
 		vis_answer_state_request(item->request);
+	} else if (item->run) {
+		item->run(item->data);
 	} else if (item->num_points) {
-		add_points((const struct datapoint *)item->data, item->num_points);
+		vis_append_points(&vis_state.new_data, (const struct datapoint *)item->data, item->num_points);
 	} else {
 		keep_reading = run_command(item->data, item->bytes - 1);
 	}
