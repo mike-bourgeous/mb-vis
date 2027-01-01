@@ -130,10 +130,15 @@ typedef struct {
 	unsigned int change_mode:1;
 	unsigned int resizing_disabled:1;
 	unsigned int srgb:1;
+
+	// Whether the window has been created and opengl initialized
+	// TODO: allow multiple windows
+	unsigned int opened:1;
+	unsigned int initialized:1;
 } gl_window;
 
-// TODO: make parameter
-static gl_window gl_win; 		/* Window description */
+// TODO: make parameter?
+static gl_window gl_win = { .opened = 0, .initialized = 0 };
 
 static inline float srgb_gamma(float f)
 {
@@ -267,9 +272,7 @@ static int swap_buffers_sync(void)
 	unsigned int tcount2 = tcount; /* vertical retrace counter */
 	unsigned int diff;
 
-	//glXWaitVideoSyncSGI(1, 0, &tcount2);
 	glXSwapBuffers(gl_win.dpy, gl_win.win);
-	//glFinish(); // FIXME: this busy-waits using 100%CPU
 	glXGetVideoSyncSGI(&tcount2);
 
 	diff = tcount2 - tcount;
@@ -282,18 +285,34 @@ static int swap_buffers_sync(void)
  * Prints and clears all pending OpenGL errors to stderr, prefixed with the
  * given message.
  */
-static void check_gl_errors(const char *msg)
+static int check_gl_errors(const char *msg)
 {
 	GLenum error;
+	int ret = 0;
+
+	// TODO: make it possible to get these errors into Ruby
 	while((error = glGetError()) != GL_NO_ERROR) {
 		ERROR_OUT("%s: OpenGL error: 0x%04x (%s)\n", msg, error, gluErrorString(error));
+		ret = ret || error;
 	}
+
+	return ret;
 }
 
 
-/* OpenGL initialization function */
-static void init_gl(int enable_srgb, int enable_vsync)
+/* OpenGL initialization function (returns nonzero on error) */
+static int init_gl(int enable_srgb, int enable_vsync)
 {
+	if (!gl_win.opened) {
+		ERROR_OUT("Window does not exist yet\n");
+		return 1;
+	}
+
+	if (gl_win.initialized) {
+		ERROR_OUT("OpenGL already initialized\n");
+		return 1;
+	}
+
 	if (enable_srgb) {
 		gl_win.srgb = 1;
 		glEnable(GL_FRAMEBUFFER_SRGB);
@@ -326,7 +345,9 @@ static void init_gl(int enable_srgb, int enable_vsync)
 	glGetIntegerv(GL_MAX_CLIP_PLANES, &clip_planes);
 	INFO_OUT("OpenGL supports %d clip planes\n", clip_planes);
 
-	check_gl_errors("Init");
+	gl_win.initialized = 1;
+
+	return check_gl_errors("Init");
 }
 
 
@@ -394,6 +415,11 @@ static void enable_resizing(void)
 /* This function creates the GLX window */
 static int create_window(char *title, unsigned int *width, unsigned int *height, int change_mode, int fullscreen, float target_refresh, float target_refresh_range)
 {
+	if (gl_win.opened) {
+		ERROR_OUT("Window already exists\n");
+		return 1;
+	}
+
 	XVisualInfo *vi;
 	int dpy_x = 0, dpy_y = 0, dpy_width = *width, dpy_height = *height;
 	int i;
@@ -507,14 +533,11 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 			XFree(modes);
 			return -1;
 		}
-	}/* else {
-		printf("Got double buffered visual\n");
-	}*/
+	}
 
 	glXQueryVersion(gl_win.dpy, &glx_major_version, &glx_minor_version);
 	DEBUG_OUT("glX Version %d.%d\n", glx_major_version, glx_minor_version);
 
-	/* printf("Creating rendering context\n"); */
 	if(!(gl_win.ctx = glXCreateContext(gl_win.dpy, vi, 0, True))) {
 		ERROR_OUT2("Could not create rendering context.\n");
 		XFree(modes);
@@ -522,7 +545,6 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 		return -1;
 	}
 
-	/* printf("Creating colormap\n"); */
 	gl_win.attr.colormap = XCreateColormap(gl_win.dpy, RootWindow(gl_win.dpy, vi->screen), vi->visual, AllocNone);
 	gl_win.attr.border_pixel = 0;
 
@@ -613,8 +635,8 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 			1
 			);
 
-	class_hint.res_name = (char *)"glhtui";
-	class_hint.res_class = (char *)"glhtui";
+	class_hint.res_name = title;
+	class_hint.res_class = title;
 	XSetClassHint(gl_win.dpy, gl_win.win, &class_hint);
 
 	XMapRaised(gl_win.dpy, gl_win.win);
@@ -634,6 +656,8 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	XGetGeometry(gl_win.dpy, gl_win.win, &win_dummy, &gl_win.x, &gl_win.y, width, height,
 		     &border_dummy, &gl_win.depth);
 	window_resized(gl_win.x, gl_win.y, *width, *height);
+
+	gl_win.opened = 1;
 
 	return 0;
 }
@@ -675,14 +699,29 @@ static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE ti
 	char *c_title = StringValuePtr(title);
 	unsigned int c_width = FIX2INT(width);
 	unsigned int c_height = FIX2INT(height);
-	_Bool c_change_mode = RTEST(change_mode);
-	_Bool c_fullscreen = RTEST(fullscreen);
+	int c_change_mode = RTEST(change_mode);
+	int c_fullscreen = RTEST(fullscreen);
 	float c_target_refresh = NUM2DBL(target_refresh);
 	float c_target_refresh_range = NUM2DBL(target_refresh_range);
 
-	create_window(c_title, &c_width, &c_height, c_change_mode, c_fullscreen, c_target_refresh, c_target_refresh_range);
+	int ret = create_window(c_title, &c_width, &c_height, c_change_mode, c_fullscreen, c_target_refresh, c_target_refresh_range);
+
+	if (ret) {
+		rb_raise(rb_eRuntimeError, "Unable to create the application window");
+	}
 
 	return rb_ary_new3(2, INT2FIX(c_width), INT2FIX(c_height));
+}
+
+static VALUE ruby_kill_window(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.opened) {
+		rb_raise(rb_eRuntimeError, "Cannot close the window; it has not yet been opened");
+	}
+
+	kill_window();
+
+	return Qnil;
 }
 
 /*
@@ -690,11 +729,28 @@ static VALUE ruby_create_window(__attribute__((__unused__)) VALUE self, VALUE ti
  */
 static VALUE ruby_init_gl(__attribute__((__unused__)) VALUE self, VALUE srgb, VALUE vsync)
 {
-	init_gl(RTEST(srgb), RTEST(vsync));
+	int ret = init_gl(RTEST(srgb), RTEST(vsync));
+
+	if (ret) {
+		rb_raise(rb_eRuntimeError, "Unable to initialize OpenGL");
+	}
 
 	return Qnil;
 }
 
+/*
+ * Swaps the front and back buffers during the next display refresh cycle.
+ * Returns the number of elapsed refresh cycles since the last swap.
+ */
+static VALUE ruby_swap_buffers_sync(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.initialized) {
+		rb_raise(rb_eRuntimeError, "Cannot swap buffers; GL is not initialized");
+	}
+
+	int elapsed = swap_buffers_sync();
+	return INT2FIX(elapsed);
+}
 
 void Init_fast_gl(void)
 {
@@ -704,11 +760,12 @@ void Init_fast_gl(void)
 
 	rb_define_module_function(fast_gl, "create_window", ruby_create_window, 7);
 	rb_define_module_function(fast_gl, "init_gl", ruby_init_gl, 2);
-	
+	rb_define_module_function(fast_gl, "swap_buffers_sync", ruby_swap_buffers_sync, 0);
+	rb_define_module_function(fast_gl, "kill_window", ruby_kill_window, 0);
+
 	// Silence unused function warnings while we build out the Ruby interfaces
 	(void)&swap_buffers;
 	(void)&disable_resizing;
-	(void)&kill_window;
 	(void)&set_borderless;
 	(void)&lower_window;
 	(void)&raise_window;

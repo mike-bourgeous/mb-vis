@@ -3,6 +3,11 @@
 #
 # Usage: $0
 #
+# Try:
+#     GL.open
+#     600.times do GL.swap end
+#     GL.close
+#
 # frozen_string_literal: true
 
 require 'bundler/setup'

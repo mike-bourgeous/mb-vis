@@ -9,6 +9,9 @@ AllCops:
 Gemspec/DevelopmentDependencies:
   Enabled: false
 
+Metrics/ParameterLists:
+  Enabled: false
+
 Style/FetchEnvVar:
   Enabled: false
 
