@@ -1,0 +1,30 @@
+# Creation and destruction of one parent and one child.
+RESET
+
+# First forward
+DATASET 1 POS 2 0 0
+DATASET 2 POS -2 0 0
+DATASET 1 PARENT 2
+
+DATASET 1 DESTROY
+DATASET 2 DESTROY
+
+# Then backward
+DATASET 1 POS 2 0 0
+DATASET 2 POS -2 0 0
+DATASET 1 PARENT 2
+
+DATASET 2 DESTROY
+DATASET 1 DESTROY
+
+# Then with RESET
+DATASET 1 POS 2 0 0
+DATASET 2 POS -2 0 0
+DATASET 1 PARENT 2
+
+RESET
+
+# Then leave them behind to test app exit
+DATASET 1 POS 2 0 0
+DATASET 2 POS -2 0 0
+DATASET 1 PARENT 2

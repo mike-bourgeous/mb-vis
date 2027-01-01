@@ -1,0 +1,14 @@
+# This helps test for correct rotation of axis labels when a dataset is
+# rotated.  Labels should remain perpendicular to the screen always.
+LOCK_FRAMES
+RESET
+HOME
+CAMERA 0 0 4 -45 80 -22
+DATASET 0 GRID OFF
+DATASET 0 AXES WALL -1 0 1 .5 -1 0 1 .5 -1 0 1 .5 1 1 1 0.5 [x_axis] [y_axis] [z_axis]
+DATASET 0 ROT -60 -100 93
+LABEL -1 0.5 0 1 1 1 1 10 This label should face the screen
+LABEL 1 -0.5 0 1 1 1 1 10 !ROTATE This label should rotate sanely
+DATASET 0 PUSH_LABELS
+FRAME
+UNLOCK_FRAMES

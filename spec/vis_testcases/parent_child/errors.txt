@@ -1,0 +1,18 @@
+# Overlay dataset can't be parent
+DATASET 1 PARENT -100
+DATASET 1 PARENT -2
+
+# Overlay dataset can't be child
+DATASET -2 PARENT 1
+
+# Default dataset can't be child
+DATASET 0 PARENT 1
+
+# Can set parent to the default dataset (clears parent)
+DATASET 1 PARENT 0
+
+# Dataset can't be child of itself
+DATASET 1 PARENT 1
+DATASET -2 PARENT -2
+
+# Expect 6 errors to be printed

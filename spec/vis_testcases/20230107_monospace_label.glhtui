@@ -1,0 +1,18 @@
+# Test the new fixed-width font
+HOME
+RESET
+FOV 45
+
+CLEAR
+
+LABEL 0 -0.1 0 1 1 1 1 0 !SHADOW !CENTER !VCENTER !LARGE This is not a fixed-width label.
+LABEL 0 -0.2 0 1 1 1 1 0 !SHADOW !CENTER !VCENTER This is not a fixed-width label.
+LABEL 0 -0.3 0 1 1 1 1 0 !SHADOW !CENTER !VCENTER !SMALL This is not a fixed-width label.
+
+LABEL 0 0.1 0 1 1 1 1 0 !SHADOW !CENTER !VCENTER !FIXED !LARGE This is a fixed-width label.
+LABEL 0 0.2 0 1 1 1 1 0 !SHADOW !CENTER !VCENTER !FIXED This is a fixed-width label.
+LABEL 0 0.3 0 1 1 1 1 0 !SHADOW !CENTER !VCENTER !FIXED !SMALL This is a fixed-width label.
+
+DATASET 0 GRID OFF
+DATASET 0 AXES OFF
+DATASET 0 PUSH

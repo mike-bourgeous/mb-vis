@@ -1,0 +1,54 @@
+# Labels *should* support all ANSI color sequences.  Let's make sure they do!
+HOME
+RESET
+LABEL -1 1 0 0.5 0.5 0.5 1 0 [1mBold
+
+LABEL -1 0.9 0 0.5 0.5 0.5 1 0 [31mStandard red
+LABEL -1 0.8 0 0.5 0.5 0.5 1 0 [32mStandard green
+LABEL -1 0.7 0 0.5 0.5 0.5 1 0 [33mStandard yellow
+LABEL -1 0.6 0 0.5 0.5 0.5 1 0 [34mStandard blue
+LABEL -1 0.5 0 0.5 0.5 0.5 1 0 [35mStandard magenta
+LABEL -1 0.4 0 0.5 0.5 0.5 1 0 [36mStandard cyan
+LABEL -1 0.3 0 0.5 0.5 0.5 1 0 [37mStandard white/gray
+
+LABEL -1 0.2 0 0.5 0.5 0.5 1 0 [1;31mStandard bold red
+LABEL -1 0.1 0 0.5 0.5 0.5 1 0 [1;32mStandard bold green
+LABEL -1 0.0 0 0.5 0.5 0.5 1 0 [1;33mStandard bold yellow
+LABEL -1 -0.1 0 0.5 0.5 0.5 1 0 [1;34mStandard bold blue
+LABEL -1 -0.2 0 0.5 0.5 0.5 1 0 [1;35mStandard bold magenta
+LABEL -1 -0.3 0 0.5 0.5 0.5 1 0 [1;36mStandard bold cyan
+LABEL -1 -0.4 0 0.5 0.5 0.5 1 0 [1;37mStandard bold white/gray
+
+LABEL -1 -0.5 0 0.5 0.5 0.5 1 0 [2;31mStandard faint red
+LABEL -1 -0.6 0 0.5 0.5 0.5 1 0 [2;32mStandard faint green
+LABEL -1 -0.7 0 0.5 0.5 0.5 1 0 [2;33mStandard faint yellow
+LABEL -1 -0.8 0 0.5 0.5 0.5 1 0 [2;34mStandard faint blue
+LABEL -1 -0.9 0 0.5 0.5 0.5 1 0 [2;35mStandard faint magenta
+LABEL -1 -1.0 0 0.5 0.5 0.5 1 0 [2;36mStandard faint cyan
+LABEL -1 -1.1 0 0.5 0.5 0.5 1 0 !SHADOW !LARGE [2;36mStandard faint cyan + shadow
+
+LABEL 1 0.9 0 0.5 0.5 0.5 1 0 !RIGHT [38;5;1mXterm 256 standard red
+LABEL 1 0.8 0 0.5 0.5 0.5 1 0 !RIGHT [38;5;10mXterm 256 standard bold green
+LABEL 1 0.7 0 0.5 0.5 0.5 1 0 !RIGHT [38;5;140mXterm 256 rgb
+LABEL 1 0.6 0 0.5 0.5 0.5 1 0 !RIGHT [38;5;240mXterm 256 gray 1
+LABEL 1 0.5 0 0.5 0.5 0.5 1 0 !RIGHT [38;5;250mXterm 256 gray 2
+
+LABEL 1 0.2 0 0.5 0.5 0.5 1 0 !RIGHT [38;2;20;40;60mRGB dark aqua
+LABEL 1 0.1 0 0.5 0.5 0.5 1 0 !RIGHT [38;2;240;230;50mRGB yellow
+LABEL 1 0.0 0 0.5 0.5 0.5 1 0 !RIGHT [38;2;255;0;255mRGB magenta
+LABEL 1 -0.1 0 0.5 0.5 0.5 1 0 !RIGHT [38;2;0;0;0mRGB black
+LABEL 1 -0.2 0 0.5 0.5 0.5 1 0 !RIGHT [38;2;192;15;27mRGB deep red
+LABEL 1 -0.3 0 0.5 0.5 0.5 1 0 !RIGHT [38;2;50;240;250mRGB cyan
+LABEL 1 -0.4 0 0.5 0.5 0.5 1 0 !RIGHT [38;2;128;128;128mRGB gray
+
+LABEL 1 -0.5 0 0.5 0.5 0.5 1 0 !RIGHT !SHADOW [38;2;20;40;60mRGB dark aqua + shadow
+LABEL 1 -0.6 0 0.5 0.5 0.5 1 0 !RIGHT !SHADOW [38;2;240;230;50mRGB yellow + shadow
+LABEL 1 -0.7 0 0.5 0.5 0.5 1 0 !RIGHT !SHADOW [38;2;255;0;255mRGB magenta + shadow
+LABEL 1 -0.8 0 0.5 0.5 0.5 1 0 !RIGHT !SHADOW [38;2;0;0;0mRGB black + shadow
+LABEL 1 -0.9 0 0.5 0.5 0.5 1 0 !RIGHT !SHADOW [38;2;192;15;27mRGB deep red + shadow
+LABEL 1 -1.0 0 0.5 0.5 0.5 1 0 !RIGHT !SHADOW [38;2;50;240;250mRGB cyan + shadow
+LABEL 1 -1.1 0 0.5 0.5 0.5 1 0 !RIGHT !SHADOW [38;2;128;128;128mRGB gray + shadow
+
+DATASET 0 GRID OFF
+DATASET 0 AXES OFF
+DATASET 0 PUSH

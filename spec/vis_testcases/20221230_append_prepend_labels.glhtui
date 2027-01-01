@@ -1,0 +1,61 @@
+# Tests partial replacement and augmentation of existing labels
+LOCK_FRAMES
+RESET
+HOME
+
+CLEAR
+DATASET 0 GRID OFF
+DATASET 0 AXES OFF
+DATASET 0 PUSH
+
+LABEL -0.5 -0.5 0 1 1 1 1 10 This should not be seen because it will be removed by APPEND_SHIFT
+LABEL 0 0 0 1 1 1 1 10 !CENTER !LARGE You should see 5 labels total including this one (wait 600 frames)
+LABEL 0.5 0.5 0 1 1 1 1 10 A
+DATASET 0 PUSH_LABELS
+
+LABEL 0.5 -0.5 0 1 1 1 1 10 This should also not be seen because it will be removed by PREPEND_SHIFT
+DATASET 0 APPEND_SHIFT_LABELS
+
+LABEL -0.5 0.5 0 1 1 1 1 10 B
+DATASET 0 PREPEND_SHIFT_LABELS
+
+LABEL 0.8 0.8 0 1 1 1 1 10 C
+DATASET 0 APPEND_LABELS
+
+LABEL -0.8 0.8 0 1 1 1 1 10 D
+DATASET 0 PREPEND_LABELS
+
+DATASET 0 DEBUG
+
+FRAME
+DELAY 600
+
+# At this point the label list should be:
+# D
+# B
+# You should see 5 labels total including this one
+# A
+# C
+
+LABEL -1 -1 0 1 1 1 1 10 Prepend two labels...
+LABEL 1 -1 0 1 1 1 1 10 ...that will not be seen for long
+DATASET 0 PREPEND_SHIFT_LABELS
+
+FRAME
+DELAY 240
+
+LABEL 1 1 0 1 1 1 1 10 L1
+LABEL -1 1 0 1 1 1 1 10 L2
+DATASET 0 APPEND_SHIFT_LABELS
+
+FRAME
+DELAY 240
+
+LABEL 0.5 -1 0 1 1 1 1 10 L3
+LABEL -1 -0.5 0 1 1 1 1 10 L4
+LABEL 0 0 0 1 1 1 1 10 !LARGE !CENTER Now you should see five new labels
+DATASET 0 APPEND_SHIFT_LABELS
+
+
+FRAME
+UNLOCK_FRAMES

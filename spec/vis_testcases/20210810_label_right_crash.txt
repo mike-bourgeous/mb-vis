@@ -1,0 +1,31 @@
+RESET
+CLEAR
+
+LABEL -1  1 0   1 0 1 1         10 !SMALL !SHADOW !VCENTER Small
+LABEL  0  1 0   1 0 0 1         10        !SHADOW !VCENTER Mediocre
+LABEL  1  1 0   0 1 0 1         10 !LARGE !SHADOW !VCENTER Large
+
+LABEL -1  0 0   1 1 0 1         10 !SMALL !SHADOW Small
+LABEL  0  0 0   0 1 1 1         10        !SHADOW Mediocre
+LABEL  1  0 0   1 1 1 1         10 !LARGE !SHADOW Large
+
+LABEL -1 -1 0   0.0 0.2 0.4 1   10 !SMALL !SHADOW !CENTER !ROTATE Small
+LABEL  0 -1 0   0.0 0.6 0.2 1   10        !SHADOW !CENTER !ROTATE Mediocre
+LABEL  1 -1 0   1.0 0.2 0.0 1   10 !LARGE !SHADOW !CENTER !ROTATE Large
+
+
+
+
+LABEL -1.3  1.3 0   1 0 1 1       10 !SMALL !SHADOW !VCENTER !RIGHT Small
+LABEL  0    1.3 0   1 0 0 1       10        !SHADOW !VCENTER !RIGHT Mediocre
+LABEL  1.3  1.3 0   0 1 0 1       10 !LARGE !SHADOW !VCENTER !RIGHT Large
+                                 
+LABEL -1.3  0 0     1 1 0 1       10 !SMALL !SHADOW !RIGHT Small
+LABEL  0    0 0     0 1 1 1       10        !SHADOW !RIGHT Mediocre
+LABEL  1.3  0 0     1 1 1 1       10 !LARGE !SHADOW !RIGHT Large
+                                 
+LABEL -1.3 -1.3 0   0.0 0.2 0.4 1 10 !SMALL !SHADOW !RIGHT !ROTATE Small
+LABEL  0   -1.3 0   0.0 0.6 0.2 1 10        !SHADOW !RIGHT !ROTATE Mediocre
+LABEL  1.3 -1.3 0   1.0 0.2 0.0 1 10 !LARGE !SHADOW !RIGHT !ROTATE Large
+
+DATASET 0 PUSH

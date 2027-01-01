@@ -1,0 +1,11 @@
+# Labels with the backspace character overstrike prior characters
+HOME
+RESET
+
+CLEAR
+
+LABEL 0 0 0 1 1 1 1 0 !LARGE !CENTER !VCENTER !FIXED H[34m/[0mI[36m/
+
+DATASET 0 GRID OFF
+DATASET 0 AXES OFF
+DATASET 0 PUSH
