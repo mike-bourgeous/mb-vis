@@ -1,0 +1,10 @@
+# The image only needs the source: the repo is bind-mounted over /app at run
+# time.  Keep private files and host-built artifacts out of the image layers.
+.git
+.claude*
+.gh-user
+.rspec_status
+pkg/
+tmp/
+**/*.so
+**/*.bundle

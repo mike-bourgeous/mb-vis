@@ -18,3 +18,11 @@
 /lib/**/*.bundle
 /gems/*/lib/**/*.so
 /gems/*/lib/**/*.bundle
+
+# Claude Code local files
+.claude/settings.local.json
+.claude/todos.json
+.claude/worktrees/
+.claude-user
+.claude-shared
+.gh-user
