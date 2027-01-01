@@ -1,4 +1,4 @@
-# The image only needs the source: the repo is bind-mounted over /app at run
+# The image only needs the source: the repo is bind-mounted over /mb-vis at run
 # time.  Keep private files and host-built artifacts out of the image layers.
 .git
 .claude*

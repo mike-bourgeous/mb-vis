@@ -18,17 +18,19 @@ ENV NVIDIA_DRIVER_CAPABILITIES=graphics,display,utility
 COPY .bash_aliases /root/.bash_aliases
 COPY .bashrc /root/.bashrc
 
-# Compile outside of /app, which is shared with the host, so the host and the
+# Compile outside of /mb-vis, which is shared with the host, so the host and the
 # container don't overwrite each other's files (see Rakefile)
 ENV MB_VIS_BUILD_DIR=/build
 ENV RUBYLIB=/build/lib
 
 # (.dockerignore keeps tmp/, compiled files, and private folders out)
-RUN mkdir /app
-COPY . /app
-RUN cd /app && bundle install && bundle exec rake clean compile
+# The repo has the same path as in other projects' containers, so that paths in
+# shared notes mean the same thing everywhere.  It used to be /app.
+RUN mkdir /mb-vis && ln -s /mb-vis /app
+COPY . /mb-vis
+RUN cd /mb-vis && bundle install && bundle exec rake clean compile
 
-VOLUME /app
+VOLUME /mb-vis
 WORKDIR /
 
 # Mountain Time is the project's clock for dated folders, notes, and listings
@@ -60,5 +62,5 @@ ARG GIT_USER_EMAIL=
 RUN if [ -n "$GIT_USER_NAME" ]; then git config --system user.name "$GIT_USER_NAME"; fi && \
 	if [ -n "$GIT_USER_EMAIL" ]; then git config --system user.email "$GIT_USER_EMAIL"; fi
 
-WORKDIR /app
+WORKDIR /mb-vis
 CMD /bin/bash

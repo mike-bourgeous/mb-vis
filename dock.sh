@@ -38,7 +38,7 @@ APPNAME=mb-vis
 
 set -eu
 
-# Claude Code's config is split in two so two machines can share one /app
+# Claude Code's config is split in two so two machines can share one repo
 # (e.g. the Mac's checkout, sshfs-mounted on Linux):
 # - LOCAL_CLAUDE (per machine, never shared): credentials, .claude.json,
 #   sessions, daemon sockets and PIDs, history, transcripts, caches.  Mounted
@@ -52,7 +52,7 @@ set -eu
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 LOCAL_CLAUDE="${LOCAL_CLAUDE:-$HOME/.mb-vis-claude}"
 SHARED_CLAUDE="${SHARED_CLAUDE:-$REPO_DIR/.claude-shared}"
-SHARED_DIRS="memory:projects/-app/memory skills:skills plans:plans rules:rules commands:commands agents:agents output-styles:output-styles workflows:workflows"
+SHARED_DIRS="memory:projects/-mb-vis/memory skills:skills plans:plans rules:rules commands:commands agents:agents output-styles:output-styles workflows:workflows"
 # GitHub CLI config (gh's login token and settings), per machine and never
 # shared, like LOCAL_CLAUDE: mounted at /gh, which is GH_CONFIG_DIR in the
 # container.
@@ -169,6 +169,15 @@ if [[ $x11 = 1 ]]; then
 	fi
 fi
 
+# Claude Code names a project's folder after its path, which was /app.  Checked
+# before the old container is removed, because that one still works.
+if { [[ $build = 1 || $recreate = 1 ]] || ! exists -a; } && compgen -G "$LOCAL_CLAUDE/projects/-app/*.jsonl" > /dev/null; then
+	echo "$LOCAL_CLAUDE/projects/-app has conversations from when the repo was at /app."
+	echo "With the container stopped, rename that folder to -mb-vis first, or Claude Code"
+	echo "won't find them.  Nothing was changed."
+	exit 1
+fi
+
 # Check the CDI spec before anything is built or removed, so a stale one
 # doesn't cost the old container.
 if [[ "$gpu" = 1 ]] && { [[ $build = 1 || $recreate = 1 ]] || ! exists -a; } && podman; then
@@ -230,7 +239,7 @@ else
 	# Create the mount points ourselves so they belong to this user, not
 	# root.  Nested bind mounts: the shared folders cover their mount points
 	# inside the local config.
-	mounts=(-v "$REPO_DIR":/app -v "$LOCAL_CLAUDE":/claude -v "$LOCAL_GH":/gh)
+	mounts=(-v "$REPO_DIR":/mb-vis -v "$LOCAL_CLAUDE":/claude -v "$LOCAL_GH":/gh)
 	for pair in $SHARED_DIRS; do
 		src="$SHARED_CLAUDE/${pair%%:*}"
 		dst="${pair#*:}"
