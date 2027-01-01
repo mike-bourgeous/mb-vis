@@ -159,7 +159,7 @@ static inline void htPremul(float r, float g, float b, float a)
 	glColor4f(PREMUL_SRGB(r, g, b, a));
 }
 
-/* This function is called when our window is resized */
+// TODO Call this from the X11 event loop when the window is resized
 static void window_resized(int x, int y, unsigned int width, unsigned int height)
 {
 	// Prevent possible division by zero
@@ -185,6 +185,11 @@ static void window_resized(int x, int y, unsigned int width, unsigned int height
 	glLoadIdentity();
 	gluPerspective(60.0, (GLfloat)width / (GLfloat)height, 0.1, 100.0);
 	glMatrixMode(GL_MODELVIEW);
+
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	glXSwapBuffers(gl_win.dpy, gl_win.win);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	glXSwapBuffers(gl_win.dpy, gl_win.win);
 }
 
 // FIXME: this doesn't always work with kwin (but sometimes it does; maybe newer version fixed it?)
@@ -194,11 +199,13 @@ static void raise_window(void)
 
 	XSetInputFocus(gl_win.dpy, gl_win.win, RevertToPointerRoot, CurrentTime);
 	XRaiseWindow(gl_win.dpy, gl_win.win);
+	XFlush(gl_win.dpy);
 }
 
 static void lower_window(void)
 {
 	XLowerWindow(gl_win.dpy, gl_win.win);
+	XFlush(gl_win.dpy);
 }
 
 static void set_borderless(int borderless)
@@ -223,6 +230,7 @@ static void set_borderless(int borderless)
 			(unsigned char *)&(struct motif_hints){ .flags = 2, .decorations = !borderless },
 			sizeof(struct motif_hints) / sizeof(long)
 			);
+	XFlush(gl_win.dpy);
 
 	// TODO: preserve internal dimensions by getting window frame size and subtracting/adding
 }
@@ -375,11 +383,6 @@ static void restore_resolution(void)
 	}
 }
 
-static void close_display(void)
-{
-	XCloseDisplay(gl_win.dpy);
-}
-
 /* This function cleans up after our program */
 static void kill_window(void)
 {
@@ -391,7 +394,7 @@ static void kill_window(void)
 
 	release_context();
 	restore_resolution();
-	close_display();
+	XCloseDisplay(gl_win.dpy);
 	memset(&gl_win, 0, sizeof(gl_window));
 }
 
@@ -662,35 +665,6 @@ static int create_window(char *title, unsigned int *width, unsigned int *height,
 	return 0;
 }
 
-static void disable_resizing(void)
-{
-	gl_win.resizing_disabled = 1;
-
-	XSizeHints hints = {
-		.flags = PMinSize | PMaxSize | PBaseSize,
-		.min_width = gl_win.width,
-		.min_height = gl_win.height,
-		.max_width = gl_win.width,
-		.max_height = gl_win.height,
-		.base_width = gl_win.width,
-		.base_height = gl_win.height,
-	};
-
-	// Tell the window manager to prevent resizing
-	XSetWMNormalHints(gl_win.dpy, gl_win.win, &hints);
-
-	// Ignore resizing events if they do happen, so our display buffer
-	// (hopefully) remains the same size e.g. for recording
-	gl_win.attr.event_mask &= ~StructureNotifyMask;
-	gl_win.attr.event_mask |= ResizeRedirectMask;
-	XChangeWindowAttributes(gl_win.dpy, gl_win.win, CWEventMask, &gl_win.attr);
-}
-
-static void swap_buffers(void)
-{
-	glXSwapBuffers(gl_win.dpy, gl_win.win);
-}
-
 /*
  * Creates an OpenGL window (call this *before* calling init_gl).
  */
@@ -724,6 +698,39 @@ static VALUE ruby_kill_window(__attribute__((__unused__)) VALUE self)
 	return Qnil;
 }
 
+static VALUE ruby_raise_window(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.initialized) {
+		rb_raise(rb_eRuntimeError, "Cannot raise window; GL is not initialized");
+	}
+
+	raise_window();
+
+	return Qnil;
+}
+
+static VALUE ruby_lower_window(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.initialized) {
+		rb_raise(rb_eRuntimeError, "Cannot lower window; GL is not initialized");
+	}
+
+	lower_window();
+
+	return Qnil;
+}
+
+static VALUE ruby_set_borderless(__attribute__((__unused__)) VALUE self, VALUE borderless)
+{
+	if (!gl_win.initialized) {
+		rb_raise(rb_eRuntimeError, "Cannot go borderless; GL is not initialized");
+	}
+
+	set_borderless(RTEST(borderless));
+
+	return Qnil;
+}
+
 /*
  * Initializes OpenGL with srgb on/off and vsync on/off (call after calling create_window).
  */
@@ -752,6 +759,18 @@ static VALUE ruby_swap_buffers_sync(__attribute__((__unused__)) VALUE self)
 	return INT2FIX(elapsed);
 }
 
+static VALUE ruby_clear(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.initialized) {
+		rb_raise(rb_eRuntimeError, "Cannot clear; GL is not initialized");
+	}
+
+	glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+
+	return Qnil;
+}
+
+
 void Init_fast_gl(void)
 {
 	VALUE mb = rb_define_module("MB");
@@ -759,16 +778,13 @@ void Init_fast_gl(void)
 	VALUE fast_gl = rb_define_module_under(vis, "FastGL");
 
 	rb_define_module_function(fast_gl, "create_window", ruby_create_window, 7);
+	rb_define_module_function(fast_gl, "kill_window", ruby_kill_window, 0);
+	rb_define_module_function(fast_gl, "raise_window", ruby_raise_window, 0);
+	rb_define_module_function(fast_gl, "lower_window", ruby_lower_window, 0);
+	rb_define_module_function(fast_gl, "set_borderless", ruby_set_borderless, 1);
 	rb_define_module_function(fast_gl, "init_gl", ruby_init_gl, 2);
 	rb_define_module_function(fast_gl, "swap_buffers_sync", ruby_swap_buffers_sync, 0);
-	rb_define_module_function(fast_gl, "kill_window", ruby_kill_window, 0);
-
-	// Silence unused function warnings while we build out the Ruby interfaces
-	(void)&swap_buffers;
-	(void)&disable_resizing;
-	(void)&set_borderless;
-	(void)&lower_window;
-	(void)&raise_window;
+	rb_define_module_function(fast_gl, "clear", ruby_clear, 0);
 
 	RB_GC_GUARD(fast_gl); // TODO: remove when fast_gl is used
 }
