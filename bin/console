@@ -13,5 +13,5 @@ MB::Util.sigquit_backtrace
 
 MB::U.print_header_help
 
-require 'irb'
-IRB.start(__FILE__)
+require 'pry'
+Pry.pry(MB::Vis)
