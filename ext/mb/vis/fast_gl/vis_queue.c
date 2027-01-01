@@ -82,6 +82,9 @@ void vis_queue_free(struct vis_item *first)
 {
 	while (first) {
 		struct vis_item *next = first->next;
+		if (first->request) {
+			vis_cancel_state_request(first->request);
+		}
 		free(first);
 		first = next;
 	}

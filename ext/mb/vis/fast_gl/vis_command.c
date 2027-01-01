@@ -1160,7 +1160,9 @@ static int run_queue_item(struct vis_item *item)
 {
 	int keep_reading = 1;
 
-	if (item->num_points) {
+	if (item->request) {
+		vis_answer_state_request(item->request);
+	} else if (item->num_points) {
 		add_points((const struct datapoint *)item->data, item->num_points);
 	} else {
 		keep_reading = run_command(item->data, item->bytes - 1);

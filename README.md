@@ -36,6 +36,16 @@ sleep 5
 MB::Vis::GL.stop
 ```
 
+To see what the window is displaying, including everything that was pushed so
+far, use `state`:
+
+```ruby
+state = MB::Vis::FastGL.state
+state[:camera][:rotation]     # => [0.0, 0.0, 0.0]
+state[:datasets].keys         # => [-100, 0, 1]
+state[:datasets][1][:points]  # => Numo::SFloat#shape=[3,8] ...
+```
+
 See `ext/mb/vis/fast_gl/vis.c` for some of the commands.  To display commands
 from a file:
 

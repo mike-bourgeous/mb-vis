@@ -977,6 +977,26 @@ struct push_args {
 	VALUE items;
 };
 
+/*
+ * Adds items to the queue, waiting for space without the GVL unless keep_gvl is
+ * set.  Raises an error if the visualization isn't running.
+ */
+void push_write(struct vis_queue_write *w, int keep_gvl)
+{
+	if (keep_gvl) {
+		vis_queue_push(w);
+	}
+
+	while (w->result == VIS_QUEUE_INTERRUPTED) {
+		w->interrupted = 0;
+		rb_thread_call_without_gvl(push_item, w, interrupt_push, w);
+	}
+
+	if (w->result == VIS_QUEUE_CLOSED) {
+		rb_raise(rb_eRuntimeError, "Visualization was not started");
+	}
+}
+
 static VALUE push_body(VALUE data)
 {
 	struct push_args *args = (struct push_args *)data;
@@ -999,18 +1019,7 @@ static VALUE push_body(VALUE data)
 	// Waiting for space in the window's own thread would never end
 	w->nowait = gl_win.opened && pthread_equal(gl_win.owner, pthread_self());
 
-	if (args->keep_gvl) {
-		vis_queue_push(w);
-	}
-
-	while (w->result == VIS_QUEUE_INTERRUPTED) {
-		w->interrupted = 0;
-		rb_thread_call_without_gvl(push_item, w, interrupt_push, w);
-	}
-
-	if (w->result == VIS_QUEUE_CLOSED) {
-		rb_raise(rb_eRuntimeError, "Visualization was not started");
-	}
+	push_write(w, args->keep_gvl);
 
 	return w->result == VIS_QUEUE_ADDED ? Qtrue : Qfalse;
 }
@@ -1025,6 +1034,25 @@ static VALUE push_ensure(VALUE data)
 	}
 
 	return Qnil;
+}
+
+/*
+ * Sets deadline to the given number of seconds from now.  Returns nonzero if
+ * that's right away.
+ */
+int set_deadline(struct timespec *deadline, VALUE timeout)
+{
+	struct timeval wait = rb_time_interval(timeout); // raises an error if negative
+
+	clock_gettime(CLOCK_MONOTONIC, deadline);
+	deadline->tv_sec += wait.tv_sec;
+	deadline->tv_nsec += wait.tv_usec * 1000;
+	if (deadline->tv_nsec >= 1000000000) {
+		deadline->tv_sec++;
+		deadline->tv_nsec -= 1000000000;
+	}
+
+	return wait.tv_sec == 0 && wait.tv_usec == 0;
 }
 
 /*
@@ -1062,17 +1090,7 @@ static VALUE ruby_push(int argc, VALUE *argv, __attribute__((__unused__)) VALUE 
 	}
 
 	if (timeout != Qundef && !NIL_P(timeout)) {
-		struct timeval wait = rb_time_interval(timeout); // raises an error if negative
-
-		args.keep_gvl = wait.tv_sec == 0 && wait.tv_usec == 0;
-
-		clock_gettime(CLOCK_MONOTONIC, &args.deadline);
-		args.deadline.tv_sec += wait.tv_sec;
-		args.deadline.tv_nsec += wait.tv_usec * 1000;
-		if (args.deadline.tv_nsec >= 1000000000) {
-			args.deadline.tv_sec++;
-			args.deadline.tv_nsec -= 1000000000;
-		}
+		args.keep_gvl = set_deadline(&args.deadline, timeout);
 		args.w.deadline = &args.deadline;
 	}
 
@@ -1125,6 +1143,7 @@ void Init_fast_gl(void)
 	rb_define_module_function(fast_gl, "vis_loop", ruby_vis_loop, 0);
 	rb_define_module_function(fast_gl, "push", ruby_push, -1);
 	rb_define_module_function(fast_gl, "pending", ruby_pending, 0);
+	rb_define_module_function(fast_gl, "state", ruby_state, -1);
 	rb_define_module_function(fast_gl, "vis_cleanup", ruby_vis_cleanup, 0);
 
 	RB_GC_GUARD(fast_gl); // TODO: remove when fast_gl is used

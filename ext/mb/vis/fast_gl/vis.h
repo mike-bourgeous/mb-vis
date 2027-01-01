@@ -463,8 +463,11 @@ void vis_process_event(XEvent *event);
 void vis_read_commands(void);
 
 /* From vis_queue.c */
+struct vis_state_request;
+
 struct vis_item {
 	struct vis_item *next;
+	struct vis_state_request *request; // If not NULL, copies the state instead of running a command
 	size_t bytes; // Size of the data
 	size_t num_points; // Number of struct datapoint in the data, or 0 if it's a line of text
 	char data[];
@@ -498,6 +501,15 @@ void vis_queue_interrupt(struct vis_queue_write *w);
 struct vis_item *vis_queue_take(void);
 size_t vis_queue_count(void);
 int vis_queue_wait(void);
+
+/* From vis_state.c */
+void vis_answer_state_request(struct vis_state_request *request);
+void vis_cancel_state_request(struct vis_state_request *request);
+VALUE ruby_state(int argc, VALUE *argv, VALUE self);
+
+/* From fast_gl.c */
+int set_deadline(struct timespec *deadline, VALUE timeout);
+void push_write(struct vis_queue_write *w, int keep_gvl);
 
 /* From util.c */
 float vis_clamp_angle(float angle, float *overage_out);
