@@ -8,10 +8,96 @@
 
 #include <ruby.h>
 
+// This code doesn't use symbol lookup like GL apps should
+#ifndef GL_GLEXT_PROTOTYPES
+#define GL_GLEXT_PROTOTYPES
+#endif
+#ifndef GLX_GLXEXT_PROTOTYPES
+#define GLX_GLXEXT_PROTOTYPES
+#endif
+
 #include <GL/gl.h>
+#include <GL/glu.h>
+#include <GL/glext.h>
+#include <GL/glx.h>
+#include <GL/glxext.h>
+#include <X11/extensions/xf86vmode.h>
+#include <X11/keysym.h>
 #include <X11/Xatom.h>
 
-gl_window gl_win; 		/* Window description */
+/* Check for needed features for vsync */
+#if GLX_SGI_video_sync != 1
+#error "GLX_SGI_video_sync OpenGL extension is required"
+#endif /* GLX_SGI_video_sync */
+
+// *_OUT copied from libnlutils; TODO: replace with Ruby Logger ///////////////
+/*
+ * DEBUG_OUT behaves similarly to fprintf(stdout, ...), but adds file, line,
+ * and function information, as well as a timestamp and the name of the current
+ * thread.
+ */
+#ifdef DEBUG
+# define DEBUG_NEWLINE() printf("\n")
+# define DEBUG_OUT(...) { printf("%s:%d: %s():\t", __FILE__, __LINE__, __func__); printf(__VA_ARGS__); }
+# define DEBUG_OUT_EX(...) { printf(__VA_ARGS__); }
+#else /* DEBUG */
+# define DEBUG_NEWLINE()
+# define DEBUG_OUT(...)
+# define DEBUG_OUT_EX(...)
+#endif /* DEBUG */
+
+/*
+ * Behaves similarly to printf(...), but adds file, line, and function
+ * information, as well as a timestamp and the name of the current thread.
+ */
+#define INFO_OUT(...) {\
+	printf("%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
+	printf(__VA_ARGS__);\
+}
+#define INFO_OUT_EX(...) printf(__VA_ARGS__)
+
+/*
+ * Behaves similarly to fprintf(stderr, ...), but adds file, line, and function
+ * information, as well as a timestamp and the name of the current thread.
+ */
+#define ERROR_OUT(...) {\
+	fprintf(stderr, "\e[0;1m%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
+	fprintf(stderr, __VA_ARGS__);\
+	fprintf(stderr, "\e[0m");\
+}
+#define ERROR_OUT_EX(...) {\
+	fprintf(stderr, "\e[0;1m");\
+	fprintf(stderr, __VA_ARGS__);\
+	fprintf(stderr, "\e[0m");\
+}
+
+/*
+ * Behaves similarly to perror(), but supports printf formatting and prints
+ * file, line, and function information, as well as a timestamp and the name of
+ * the current thread.
+ */
+#define ERRNO_OUT(...) {\
+	fprintf(stderr, "\e[0;1m%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
+	fprintf(stderr, __VA_ARGS__);\
+	fprintf(stderr, ": %d (%s)\e[0m\n", errno, strerror(errno));\
+}
+// ^^^ *_OUT copied from libnlutils; TODO: replace with Ruby Logger ///////////
+
+// Copied from glhtui headers
+
+#define ERROR_OUT2(...) ERROR_OUT_EX(__VA_ARGS__)
+
+#define WARNING_OUT(...) { INFO_OUT("Warning: "); INFO_OUT_EX(__VA_ARGS__); }
+#define WARNING_OUT2(...) INFO_OUT_EX(__VA_ARGS__)
+
+#define DEBUG_OUT2(...) DEBUG_OUT_EX(__VA_ARGS__)
+
+#define PREMUL(r, g, b, a) ((r)*(a)), ((g)*(a)), ((b)*(a)), (a)
+
+#define SRGB(r, g, b, a) srgb_gamma(r), srgb_gamma(g), srgb_gamma(b), (a)
+
+#define PREMUL_SRGB(r, g, b, a) (srgb_gamma(r) * (a)), (srgb_gamma(g) * (a)), (srgb_gamma(b) * (a)), (a)
+
 
 // Including this here to avoid a dependency on libmotif-dev.  This is just for
 // borderless windows.  On 32-bit systems, each field is 32 bits.  On 64-bit
@@ -25,8 +111,49 @@ struct motif_hints {
 	unsigned long status;
 };
 
+/* Window information */
+typedef struct {
+	Display *dpy;
+	int screen;
+	Window win;
+	GLXContext ctx;
+	XSetWindowAttributes attr;
+	XF86VidModeModeInfo desk_mode;
+	int x, y;
+	float refresh;
+	float aspect;
+	unsigned int width, height;
+	unsigned int depth;
+	unsigned int fs:1;
+	unsigned int change_mode:1;
+	unsigned int resizing_disabled:1;
+	unsigned int srgb:1;
+} gl_window;
+
+// TODO: make parameter
+static gl_window gl_win; 		/* Window description */
+
+static inline float srgb_gamma(float f)
+{
+	if (gl_win.srgb) {
+		return f <= 0.0405 ? f / 12.92 : powf((f + 0.055) / 1.055, 2.4);
+	}
+
+	return f;
+}
+
+static inline void htColor(float r, float g, float b, float a)
+{
+	glColor4f(SRGB(r, g, b, a));
+}
+
+static inline void htPremul(float r, float g, float b, float a)
+{
+	glColor4f(PREMUL_SRGB(r, g, b, a));
+}
+
 /* This function is called when our window is resized */
-void window_resized(int x, int y, unsigned int width, unsigned int height)
+static void window_resized(int x, int y, unsigned int width, unsigned int height)
 {
 	// Prevent possible division by zero
 	if(height == 0) {
@@ -43,6 +170,7 @@ void window_resized(int x, int y, unsigned int width, unsigned int height)
 	gl_win.y = y;
 	gl_win.width = width;
 	gl_win.height = height;
+	gl_win.aspect = (float)width / (float)height;
 
 	/* Reset the viewport and perspective transformation */
 	glViewport(0, 0, width, height);
@@ -50,14 +178,10 @@ void window_resized(int x, int y, unsigned int width, unsigned int height)
 	glLoadIdentity();
 	gluPerspective(60.0, (GLfloat)width / (GLfloat)height, 0.1, 100.0);
 	glMatrixMode(GL_MODELVIEW);
-
-	xres = width;
-	yres = height;
-	aspect = (float)width / (float)height;
 }
 
 // FIXME: this doesn't always work with kwin (but sometimes it does; maybe newer version fixed it?)
-void raise_window(void)
+static void raise_window(void)
 {
 	INFO_OUT("Bringing window to foreground.\n");
 
@@ -65,12 +189,12 @@ void raise_window(void)
 	XRaiseWindow(gl_win.dpy, gl_win.win);
 }
 
-void lower_window(void)
+static void lower_window(void)
 {
 	XLowerWindow(gl_win.dpy, gl_win.win);
 }
 
-void set_borderless(int borderless)
+static void set_borderless(int borderless)
 {
 	if (gl_win.resizing_disabled) {
 		WARNING_OUT("Not setting borderless because resizing is disabled.\n");
@@ -98,7 +222,7 @@ void set_borderless(int borderless)
 
 // See https://specifications.freedesktop.org/wm-spec/wm-spec-latest.html#idm46035372536800
 // See https://stackoverflow.com/questions/4345224/x11-xlib-window-always-on-top
-void set_fullscreen(int fullscreen)
+static void set_fullscreen(int fullscreen)
 {
 	if (gl_win.resizing_disabled) {
 		WARNING_OUT("Not setting fullscreen because resizing is disabled.\n");
@@ -131,10 +255,45 @@ void set_fullscreen(int fullscreen)
 	gl_win.fs = !!fullscreen;
 }
 
+static unsigned int tcount = 0;	/* Vertical retrace counter */
+
+/* Return value: number of refreshes since last swap
+ * skip: number of traces to skip before swapping
+ */
+static int swap_buffers_sync(void)
+{
+	unsigned int tcount2 = tcount; /* vertical retrace counter */
+	unsigned int diff;
+
+	//glXWaitVideoSyncSGI(1, 0, &tcount2);
+	glXSwapBuffers(gl_win.dpy, gl_win.win);
+	//glFinish(); // FIXME: this busy-waits using 100%CPU
+	glXGetVideoSyncSGI(&tcount2);
+
+	diff = tcount2 - tcount;
+	tcount = tcount2;
+
+	return diff;
+}
+
+/*
+ * Prints and clears all pending OpenGL errors to stderr, prefixed with the
+ * given message.
+ */
+static void check_gl_errors(const char *msg)
+{
+	GLenum error;
+	while((error = glGetError()) != GL_NO_ERROR) {
+		ERROR_OUT("%s: OpenGL error: 0x%04x (%s)\n", msg, error, gluErrorString(error));
+	}
+}
+
+
 /* OpenGL initialization function */
-void init_gl(int enable_srgb)
+static void init_gl(int enable_srgb, int enable_vsync)
 {
 	if (enable_srgb) {
+		gl_win.srgb = 1;
 		glEnable(GL_FRAMEBUFFER_SRGB);
 	}
 
@@ -154,8 +313,8 @@ void init_gl(int enable_srgb)
 
 	glFlush();
 
-	glXSwapIntervalSGI(vsync ? 1 : 0);
-	
+	glXSwapIntervalSGI(enable_vsync ? 1 : 0);
+
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	swap_buffers_sync();
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -169,7 +328,7 @@ void init_gl(int enable_srgb)
 }
 
 
-void release_context()
+static void release_context(void)
 {
 	/* Release our rendering context */
 	if(gl_win.ctx)
@@ -183,7 +342,7 @@ void release_context()
 	}
 }
 
-void restore_resolution()
+static void restore_resolution(void)
 {
 	/* Return to the original desktop resolution */
 	if(gl_win.change_mode)
@@ -193,28 +352,45 @@ void restore_resolution()
 	}
 }
 
-void close_display()
+static void close_display(void)
 {
 	XCloseDisplay(gl_win.dpy);
 }
 
 /* This function cleans up after our program */
-void kill_window()
+static void kill_window(void)
 {
 	/* Clear the display */
 	glClear(GL_COLOR_BUFFER_BIT);
 	swap_buffers_sync();
 	glClear(GL_COLOR_BUFFER_BIT);
 	swap_buffers_sync();
-	
+
 	release_context();
 	restore_resolution();
 	close_display();
 	memset(&gl_win, 0, sizeof(gl_window));
 }
 
+static void enable_resizing(void)
+{
+	gl_win.resizing_disabled = 0;
+
+	XSizeHints hints = {
+		.flags = PMinSize,
+		.min_width = 100,
+		.min_height = 100,
+	};
+
+	XSetWMNormalHints(gl_win.dpy, gl_win.win, &hints);
+
+	gl_win.attr.event_mask |= StructureNotifyMask;
+	gl_win.attr.event_mask &= ~ResizeRedirectMask;
+	XChangeWindowAttributes(gl_win.dpy, gl_win.win, CWEventMask, &gl_win.attr);
+}
+
 /* This function creates the GLX window */
-int create_window(char *title, unsigned int *width, unsigned int *height, int change_mode, int fullscreen)
+static int create_window(char *title, unsigned int *width, unsigned int *height, int change_mode, int fullscreen, float target_refresh, float target_refresh_range)
 {
 	XVisualInfo *vi;
 	int dpy_x = 0, dpy_y = 0, dpy_width = *width, dpy_height = *height;
@@ -227,12 +403,12 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 	int compromise = 100;
 	Window win_dummy;
 	unsigned int border_dummy;
-	
+
 	XClassHint class_hint;
 
 	/* Single buffered visual attributes list */
 	int attr_list_sgl[] = {
-		GLX_RGBA, 
+		GLX_RGBA,
 		GLX_RED_SIZE, 8,
 		GLX_GREEN_SIZE, 8,
 		GLX_BLUE_SIZE, 8,
@@ -245,7 +421,7 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 
 	/* Double buffered visual attributes list */
 	int attr_list_dbl[] = {
-		GLX_RGBA, 
+		GLX_RGBA,
 		GLX_DOUBLEBUFFER,
 		GLX_RED_SIZE, 8,
 		GLX_GREEN_SIZE, 8,
@@ -273,17 +449,16 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 	/* Save the desktop resolution */
 	gl_win.desk_mode = *modes[0];
 
-	refresh = (float)modes[0]->dotclock * 1000.0 / (float)(modes[0]->vtotal * modes[0]->htotal);
-	gl_win.refresh = refresh;
-	INFO_OUT("Current refresh rate is %.4fHz\n", refresh);
+	gl_win.refresh = (float)modes[0]->dotclock * 1000.0 / (float)(modes[0]->vtotal * modes[0]->htotal);
+	INFO_OUT("Current refresh rate is %.4fHz\n", gl_win.refresh);
 
 	gl_win.change_mode = !!change_mode;
 
 	if (change_mode) {
 		/* Keep the desktop resolution if it matches */
-		if(modes[0]->hdisplay == *width && modes[0]->vdisplay == *height && 
-				refresh < target_refresh + target_refresh_range && 
-				refresh > target_refresh - target_refresh_range) {
+		if(modes[0]->hdisplay == *width && modes[0]->vdisplay == *height &&
+				gl_win.refresh < target_refresh + target_refresh_range &&
+				gl_win.refresh > target_refresh - target_refresh_range) {
 			best_mode = 0;
 		} else {
 			/* Look for a matching mode */
@@ -333,7 +508,7 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 	}/* else {
 		printf("Got double buffered visual\n");
 	}*/
-	
+
 	glXQueryVersion(gl_win.dpy, &glx_major_version, &glx_minor_version);
 	DEBUG_OUT("glX Version %d.%d\n", glx_major_version, glx_minor_version);
 
@@ -378,9 +553,8 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 		*height = dpy_height;
 		gl_win.x = dpy_x;
 		gl_win.y = dpy_y;
-		
-		refresh = (float)modes[best_mode]->dotclock * 1000.0 / (float)(modes[best_mode]->vtotal * modes[best_mode]->htotal);
-		gl_win.refresh = refresh;
+
+		gl_win.refresh = (float)modes[best_mode]->dotclock * 1000.0 / (float)(modes[best_mode]->vtotal * modes[best_mode]->htotal);
 		DEBUG_OUT("Resolution %dx%d, offset %dx%d\n", dpy_width, dpy_height, dpy_x, dpy_y);
 		if(best_mode != 0) {
 			/* Only switch if best mode isn't desktop mode */
@@ -406,7 +580,7 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 			&gl_win.attr);
 
 	XSetStandardProperties(gl_win.dpy, gl_win.win, title, title, None, NULL, 0, NULL);
-		
+
 	if (gl_win.change_mode) {
 		XWarpPointer(gl_win.dpy, None, gl_win.win, 0, 0, 0, 0, 32, 32);
 		XGrabKeyboard(gl_win.dpy, gl_win.win, True, GrabModeAsync, GrabModeAsync, CurrentTime);
@@ -437,8 +611,8 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 			1
 			);
 
-	class_hint.res_name = "glhtui";
-	class_hint.res_class = "glhtui";
+	class_hint.res_name = (char *)"glhtui";
+	class_hint.res_class = (char *)"glhtui";
 	XSetClassHint(gl_win.dpy, gl_win.win, &class_hint);
 
 	XMapRaised(gl_win.dpy, gl_win.win);
@@ -453,7 +627,7 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 	if(!glXIsDirect(gl_win.dpy, gl_win.ctx)) {
 		WARNING_OUT("DRI (Direct Rendering) not detected.  Check for the necessary libraries.\n");
 	}
-	
+
 	// Set OpenGL viewport size/shape to match window
 	XGetGeometry(gl_win.dpy, gl_win.win, &win_dummy, &gl_win.x, &gl_win.y, width, height,
 		     &border_dummy, &gl_win.depth);
@@ -462,7 +636,7 @@ int create_window(char *title, unsigned int *width, unsigned int *height, int ch
 	return 0;
 }
 
-void disable_resizing(void)
+static void disable_resizing(void)
 {
 	gl_win.resizing_disabled = 1;
 
@@ -486,64 +660,9 @@ void disable_resizing(void)
 	XChangeWindowAttributes(gl_win.dpy, gl_win.win, CWEventMask, &gl_win.attr);
 }
 
-void enable_resizing(void)
-{
-	gl_win.resizing_disabled = 0;
-
-	XSizeHints hints = {
-		.flags = PMinSize,
-		.min_width = 100,
-		.min_height = 100,
-	};
-
-	XSetWMNormalHints(gl_win.dpy, gl_win.win, &hints);
-
-	gl_win.attr.event_mask |= StructureNotifyMask;
-	gl_win.attr.event_mask &= ~ResizeRedirectMask;
-	XChangeWindowAttributes(gl_win.dpy, gl_win.win, CWEventMask, &gl_win.attr);
-}
-
-/* Check for needed features for vsync */
-#if GLX_SGI_video_sync != 1
-#error "GLX_SGI_video_sync OpenGL extension is required"
-#endif /* GLX_SGI_video_sync */
-
-void swap_buffers()
+static void swap_buffers(void)
 {
 	glXSwapBuffers(gl_win.dpy, gl_win.win);
-}
-
-static unsigned int tcount = 0;	/* Vertical retrace counter */
-
-/* Return value: number of refreshes since last swap
- * skip: number of traces to skip before swapping
- */
-int swap_buffers_sync(void)
-{
-	unsigned int tcount2 = tcount; /* vertical retrace counter */
-	unsigned int diff;
-
-	//glXWaitVideoSyncSGI(1, 0, &tcount2);
-	glXSwapBuffers(gl_win.dpy, gl_win.win);
-	//glFinish(); // FIXME: this busy-waits using 100%CPU
-	glXGetVideoSyncSGI(&tcount2);
-
-	diff = tcount2 - tcount;
-	tcount = tcount2;
-	
-	return diff;
-}
-
-/*
- * Prints and clears all pending OpenGL errors to stderr, prefixed with the
- * given message.
- */
-void check_gl_errors(char *msg)
-{
-	GLenum error;
-	while((error = glGetError()) != GL_NO_ERROR) {
-		ERROR_OUT("%s: OpenGL error: 0x%04x (%s)\n", msg, error, gluErrorString(error));
-	}
 }
 
 void Init_fast_gl(void)
