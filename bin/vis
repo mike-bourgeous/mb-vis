@@ -14,7 +14,8 @@ require 'mb/vis'
 $stdout.sync = true
 
 begin
-  MB::Vis::GL.run do |path|
+  MB::Vis::GL.run(width: 1920, height: 1080) do |path|
+    MB::Vis::FastGL.set_borderless(true)
     puts "Send visualization commands to \e[1m#{path}\e[0m"
   end
 rescue Interrupt
