@@ -713,20 +713,6 @@ static VALUE ruby_vis_init(__attribute__((__unused__)) VALUE self)
 	return Qnil;
 }
 
-// Draws an orange square in the top left corner, to tell mb-vis and glhtui apart
-// in screenshots.  TODO: remove this when they no longer need to be compared
-static void draw_marker(void)
-{
-	const int size = 16;
-
-	glPushAttrib(GL_SCISSOR_BIT | GL_COLOR_BUFFER_BIT);
-	glEnable(GL_SCISSOR_TEST);
-	glScissor(0, gl_win.height - size, size, size);
-	glClearColor(1.0, 0.5, 0.0, 1.0);
-	glClear(GL_COLOR_BUFFER_BIT);
-	glPopAttrib();
-}
-
 // Runs pending commands and draws one frame.
 static void draw_frame(void)
 {
@@ -734,7 +720,6 @@ static void draw_frame(void)
 
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	vis_draw();
-	draw_marker();
 	capture_frame();
 }
 
