@@ -74,6 +74,14 @@ window occasionally fails to open.
 
 Without a display, the specs that need a window are skipped.
 
+The specs for keyboard shortcuts are also skipped, unless `KEYBOARD_SPECS` is set
+to 1.  They need `xdotool` and a window manager, and press keys in whichever
+window has focus, so run them in Xvfb:
+
+```bash
+xvfb-run -a -s '-noreset -screen 0 1280x1024x24' bash -c 'openbox & KEYBOARD_SPECS=1 bundle exec rspec'
+```
+
 ### Releasing
 
 To install this gem onto your local machine, run `bundle exec rake install`. To

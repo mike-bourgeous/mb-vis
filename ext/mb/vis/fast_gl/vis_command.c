@@ -1194,6 +1194,12 @@ void vis_read_commands(void)
 			continue;
 		}
 
+		// The next frame might take a while
+		handle_events();
+		if (gl_win.close_requested) {
+			break;
+		}
+
 		if (!vis_queue_wait()) {
 			frame_wait++;
 			if (frame_wait >= 15000) { // TODO: long timeout first, then short timeouts until we get data again

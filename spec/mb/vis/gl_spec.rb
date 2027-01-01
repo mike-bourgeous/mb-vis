@@ -133,6 +133,52 @@ RSpec.describe(MB::Vis::GL) do
     end
   end
 
+  # The keys go to whichever window has focus, so don't do this unless asked.
+  # This needs xdotool and a window manager.
+  context 'with a keyboard', skip: ENV['KEYBOARD_SPECS'] != '1' && 'KEYBOARD_SPECS is not 1' do
+    let(:window) { `xdotool search --pid #{Process.pid}`.lines.last.strip }
+
+    before do
+      described_class.start('mb-vis spec', width: 320, height: 240)
+      system('xdotool', 'windowfocus', '--sync', window)
+    end
+
+    after { described_class.stop }
+
+    def press(key)
+      system('xdotool', 'key', key)
+    end
+
+    def size
+      `xdotool getwindowgeometry #{window}`[/Geometry: (.*)/, 1]
+    end
+
+    # Waits up to two seconds for a new size
+    def size_after(key)
+      before = size
+      press(key)
+      40.times { size == before ? sleep(0.05) : break }
+      size
+    end
+
+    it 'closes when Escape is pressed' do
+      press('Escape')
+      expect { Timeout.timeout(5) { described_class.wait } }.not_to raise_error
+    end
+
+    it 'closes right away if Escape is pressed while waiting for a locked frame' do
+      MB::Vis::FastGL.push('LOCK_FRAMES')
+      sleep 0.2
+      press('Escape')
+      expect { Timeout.timeout(5) { described_class.wait } }.not_to raise_error
+    end
+
+    it 'toggles fullscreen when Alt+Enter is pressed' do
+      original = size
+      expect([size_after('alt+Return'), size_after('alt+Return')]).to match([satisfy { |s| s != original }, original])
+    end
+  end
+
   describe '.replay' do
     let(:data) { "CLEAR\nBINDATA 1\n#{[1, 2, 3, 4, 5, 6, 7, 1].pack('e7l')}\nFRAME\n".b }
     let(:expected) { ["CLEAR\n", [[1, 2, 3, 4, 5, 6, 7, 1]], "\n", "FRAME\n"] }

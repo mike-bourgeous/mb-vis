@@ -189,7 +189,7 @@ void set_fullscreen(int fullscreen)
 		}
 	};
 
-	XSendEvent(gl_win.dpy, DefaultRootWindow(gl_win.dpy), False, SubstructureNotifyMask, &event);
+	XSendEvent(gl_win.dpy, DefaultRootWindow(gl_win.dpy), False, SubstructureRedirectMask | SubstructureNotifyMask, &event);
 	XFlush(gl_win.dpy);
 
 	gl_win.fs = !!fullscreen;
@@ -566,6 +566,20 @@ static int open_window(char *title, unsigned int *width, unsigned int *height, i
 			PropModeReplace,
 			(unsigned char *)&(unsigned long){getpid()},
 			1
+			);
+
+	// Programs that use _NET_WM_PID (e.g. wmctrl) expect this as well
+	char hostname[256] = "";
+	gethostname(hostname, sizeof(hostname) - 1);
+	XChangeProperty(
+			gl_win.dpy,
+			gl_win.win,
+			XA_WM_CLIENT_MACHINE,
+			XA_STRING,
+			8,
+			PropModeReplace,
+			(unsigned char *)hostname,
+			strlen(hostname)
 			);
 
 	class_hint.res_name = title;
