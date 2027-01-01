@@ -62,23 +62,6 @@ RSpec.describe(MB::Vis::GL) do
       open_window
       expect { open_window }.to raise_error(/already exists/)
     end
-
-    context 'when OpenGL cannot be initialized' do
-      before { allow(MB::Vis::FastGL).to receive(:init_gl).and_raise('failed') }
-
-      it 'raises the error' do
-        expect { open_window }.to raise_error('failed')
-      end
-
-      it 'closes the window' do
-        begin
-          open_window
-        rescue RuntimeError
-          # Covered above
-        end
-        expect(MB::Vis::FastGL.open?).to be(false)
-      end
-    end
   end
 
   describe '.start', skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is not set' do
@@ -204,19 +187,19 @@ RSpec.describe(MB::Vis::GL) do
 
   describe '.close' do
     it 'raises an error if the window does not yet exist' do
-      expect { described_class.close }.to raise_error(/not yet/)
+      expect { described_class.close }.to raise_error(/no window/)
     end
   end
 
   describe '.poll' do
     it 'raises an error if the window does not yet exist' do
-      expect { described_class.poll }.to raise_error(/not initialized/)
+      expect { described_class.poll }.to raise_error(/no window/)
     end
   end
 
   describe '.swap' do
     it 'raises an error if the window does not yet exist' do
-      expect { described_class.swap }.to raise_error(/not initialized/)
+      expect { described_class.swap }.to raise_error(/no window/)
     end
   end
 end

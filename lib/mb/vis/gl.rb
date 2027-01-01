@@ -15,12 +15,6 @@ module MB
       # :fullscreen - Whether to make the window fullscreen.
       def open(title = 'mb-vis', width: 1000, height: 1000, fullscreen: false)
         FastGL.create_window(title, width, height, fullscreen)
-        opened = true
-        FastGL.init_gl(true, true)
-        ready = true
-        nil
-      ensure
-        close if opened && !ready
       end
 
       # Opens a window and displays visualizations until the user closes it.

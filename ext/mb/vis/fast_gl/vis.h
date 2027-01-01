@@ -456,8 +456,8 @@ void vis_draw_dataset(struct dataset *data, float base_alpha);
 void vis_update_dataset(struct dataset *d);
 void vis_update_datasets(void);
 
-/* From event.c */
-void vis_process_event(XEvent *event);
+/* From vis_event.c */
+void vis_process_event(const struct input_event *event);
 
 /* From command.c */
 void vis_read_commands(void);

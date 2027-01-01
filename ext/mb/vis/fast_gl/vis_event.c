@@ -1,14 +1,14 @@
 /*
- * Event handling for the data visualization layer for glhtui.
+ * Keyboard and mouse controls for the visualization.
  * (C)2020 Mike Bourgeous
  */
 #include "vis.h"
 
-static void keypress(KeySym key, int shift, int control, int alt)
+static void keypress(int key, int shift, int control, int alt)
 {
-	// event.c also handles some keys (such as Esc)
+	// input.c also handles some keys (such as Esc)
 	switch(key) {
-		case XK_1:
+		case '1':
 			if (alt) {
 				struct dataset *d = vis_find_existing_dataset(1);
 				if (d != NULL) {
@@ -23,7 +23,7 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_2:
+		case '2':
 			if (alt) {
 				struct dataset *d = vis_find_existing_dataset(2);
 				if (d != NULL) {
@@ -38,7 +38,7 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_3:
+		case '3':
 			if (alt) {
 				struct dataset *d = vis_find_existing_dataset(3);
 				if (d != NULL) {
@@ -53,23 +53,22 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_0:
-		case XK_4:
-		case XK_5:
-		case XK_6:
-		case XK_7:
-		case XK_8:
-		case XK_9:
+		case '0':
+		case '4':
+		case '5':
+		case '6':
+		case '7':
+		case '8':
+		case '9':
 			if (alt) {
-				struct dataset *d = vis_find_existing_dataset(key - XK_0);
+				struct dataset *d = vis_find_existing_dataset(key - '0');
 				if (d != NULL) {
 					vis_set_dataset_visible(d, d->visible > 0 ? 0 : 1);
 				}
 			}
 			break;
 
-		case XK_M:
-		case XK_m:
+		case 'm':
 			switch(vis_state.default_mode) {
 				case DRAW_POINTS:
 					vis_state.default_mode = DRAW_LINES;
@@ -94,28 +93,27 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_space:
+		case ' ':
 			vis_state.read_enabled = !vis_state.read_enabled; // pause/unpause visualization data updates
 			break;
 
-		case XK_period:
+		case '.':
 			vis_state.read_enabled = -1; // single-step visualization updates
 			break;
 
-		case XK_Escape:
+		case KEY_ESCAPE:
 			vis_state.lock_frames = 0;
 			break;
 
-		case XK_Home:
+		case KEY_HOME:
 			vis_restore_camera(&vis_state.camera);
 			break;
 
-		case XK_End:
+		case KEY_END:
 			vis_reset_camera(&vis_state.camera);
 			break;
 
-		case XK_G:
-		case XK_g:
+		case 'g':
 			if (shift) {
 				vis_state.axes.mode += 1;
 				if (vis_state.axes.mode > AXES_LAST) {
@@ -129,28 +127,23 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_W:
-		case XK_w:
+		case 'w':
 			vis_zoom_camera(&vis_state.camera, -1);
 			break;
 
-		case XK_S:
-		case XK_s:
+		case 's':
 			vis_zoom_camera(&vis_state.camera, 1);
 			break;
 
-		case XK_A:
-		case XK_a:
+		case 'a':
 			vis_move_camera(&vis_state.camera, 10, 0, 0);
 			break;
 
-		case XK_D:
-		case XK_d:
+		case 'd':
 			vis_move_camera(&vis_state.camera, -10, 0, 0);
 			break;
 
-		case XK_C:
-		case XK_c:
+		case 'c':
 			if (control && alt) {
 				INFO_OUT("\e[1;32mUser requested log of camera state:\e[0m\n");
 				vis_log_camera_state(&vis_state.camera.input);
@@ -159,13 +152,11 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_V:
-		case XK_v:
+		case 'v':
 			vis_move_camera(&vis_state.camera, 0, -10, 0);
 			break;
 
-		case XK_X:
-		case XK_x:
+		case 'x':
 			if (alt) {
 				// 30 degree rotations (sign differs from others deliberately)
 				vis_rotate_camera(&vis_state.camera, shift ? 300 : -300, 0, 0);
@@ -176,8 +167,7 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_Y:
-		case XK_y:
+		case 'y':
 			if (alt) {
 				// 30 degree rotations
 				vis_rotate_camera(&vis_state.camera, 0, shift ? -300 : 300, 0);
@@ -188,8 +178,7 @@ static void keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 
-		case XK_Z:
-		case XK_z:
+		case 'z':
 			if (alt) {
 				// 30 degree rotations
 				vis_rotate_camera(&vis_state.camera, 0, 0, shift ? -300 : 300);
@@ -202,18 +191,18 @@ static void keypress(KeySym key, int shift, int control, int alt)
 	}
 }
 
-void vis_process_event(XEvent *event)
+void vis_process_event(const struct input_event *event)
 {
 	switch(event->type)
 	{
-		case MotionNotify:
+		case INPUT_MOTION:
 			// Drag to rotate or move camera
 			if (drag[0].drag || drag[1].drag || drag[2].drag) {
 				int x = 0, y = 0, yspan = 0;
 				int xr = 0, yr = 0, zr = 0;
 
 				if (drag[0].drag) {
-					if (event->xmotion.state & ShiftMask) {
+					if (event->shift) {
 						vis_scroll_dataset_subsets(-drag[0].dx);
 					} else {
 						xr = drag[0].dy;
@@ -221,7 +210,7 @@ void vis_process_event(XEvent *event)
 					}
 				}
 				if (drag[1].drag) {
-					if (event->xmotion.state & ShiftMask) {
+					if (event->shift) {
 						yspan = drag[1].dx + drag[1].dy;
 					} else {
 						x = drag[1].dx;
@@ -238,10 +227,10 @@ void vis_process_event(XEvent *event)
 
 			break;
 
-		case ButtonPress:
+		case INPUT_BUTTON_DOWN:
 			// Zoom in/out with mousewheel, shift to try to preserve sizes
-			if (event->xbutton.state & ShiftMask) {
-				switch(event->xbutton.button) {
+			if (event->shift) {
+				switch(event->button) {
 					case 4:
 						vis_bump_fov(&vis_state.camera, -1);
 						break;
@@ -251,7 +240,7 @@ void vis_process_event(XEvent *event)
 						break;
 				}
 			} else {
-				switch(event->xbutton.button) {
+				switch(event->button) {
 					case 4:
 						vis_zoom_camera(&vis_state.camera, -1);
 						break;
@@ -262,7 +251,7 @@ void vis_process_event(XEvent *event)
 				}
 			}
 
-			switch(event->xbutton.button) {
+			switch(event->button) {
 				case 8:
 					vis_state.dataset_scroll_accel = 1;
 					break;
@@ -274,8 +263,8 @@ void vis_process_event(XEvent *event)
 
 			break;
 
-		case ButtonRelease:
-			switch(event->xbutton.button) {
+		case INPUT_BUTTON_UP:
+			switch(event->button) {
 				case 8:
 				case 9:
 					vis_state.dataset_scroll_accel = 0;
@@ -284,11 +273,8 @@ void vis_process_event(XEvent *event)
 
 			break;
 
-		case KeyPress:
-			keypress(XLookupKeysym(&event->xkey, 0), event->xkey.state & ShiftMask, event->xkey.state & ControlMask, event->xkey.state & Mod1Mask);
-			break;
-
-		default:
+		case INPUT_KEY:
+			keypress(event->key, event->shift, event->control, event->alt);
 			break;
 	}
 }

@@ -109,7 +109,7 @@ void start_recording(const char *name)
 	read_frames = 0;
 	saved_frames = 0;
 
-	disable_resizing();
+	window_disable_resizing();
 
 	pix_bytes = (size_t)gl_win.width * gl_win.height * 4;
 
@@ -138,7 +138,7 @@ static void draining_finished(void)
 	glDeleteBuffers(ARRAY_SIZE(pbos), pbos);
 	memset(pbos, 0, sizeof(pbos));
 
-	enable_resizing();
+	window_enable_resizing();
 }
 
 // Returns 0 on success, -1 on error.

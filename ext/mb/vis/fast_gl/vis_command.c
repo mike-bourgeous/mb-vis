@@ -1101,7 +1101,7 @@ static int run_command(char *line, ssize_t linelen)
 			// Add another set of axes as a datapoint
 			add_axes(line + 5);
 		} else if (!strcmp(command, "DRAW")) {
-			// Change global default drawing mode (user can change this with XK_M, see event.c)
+			// Change global default drawing mode (user can change this with the M key, see vis_event.c)
 			global_draw_mode(args);
 		} else if(!strcmp(command, "BREAK")) {
 			// Starts a new subset of data using the current drawing mode
@@ -1195,10 +1195,11 @@ void vis_read_commands(void)
 		}
 
 		// The next frame might take a while
-		handle_events();
+		window_poll();
 		if (gl_win.close_requested) {
 			break;
 		}
+		redraw_if_needed();
 
 		if (!vis_queue_wait()) {
 			frame_wait++;
