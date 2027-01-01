@@ -1,0 +1,22 @@
+#!/usr/bin/env ruby
+# Opens a visualization window that displays data written to a named pipe.
+#
+# Usage: $0
+#
+# Try (in another terminal):
+#     cat spec/vis_testcases/polar_grid.txt > /tmp/gl-vis-fifo.*/data-fifo
+#
+# frozen_string_literal: true
+
+require 'bundler/setup'
+require 'mb/vis'
+
+$stdout.sync = true
+
+begin
+  MB::Vis::GL.run do |path|
+    puts "Send visualization commands to \e[1m#{path}\e[0m"
+  end
+rescue Interrupt
+  puts
+end

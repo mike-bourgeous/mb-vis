@@ -126,8 +126,23 @@ extern gl_window gl_win;
 
 void window_resized(int x, int y, unsigned int width, unsigned int height);
 void set_fullscreen(int fullscreen);
+int check_gl_errors(const char *msg);
 
 // From event.c
+// Information about mouse drags
+typedef struct {
+	int button;	// The X11 mouse button number
+	int drag;	// Whether the mouse button is currently held
+	int dx;		// Change in x since last update
+	int dy;		// Change in y since last update
+	int old_x;	// Last x coordinate
+	int old_y;	// Last y coordinate
+	int start_x;	// x coordinate at start of drag
+	int start_y;	// y coordinate at start of drag
+} glhtui_mouse_drag;
+
+extern glhtui_mouse_drag drag[6];
+
 void handle_events(void);
 
 static inline float srgb_gamma(float f)

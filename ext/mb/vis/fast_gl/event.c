@@ -4,25 +4,12 @@
  * Copied from glhtui, without its menu and menu editing code.
  */
 #include "fast_gl.h"
-
-#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
-
-// Information about mouse drags
-typedef struct {
-	int button;	// The X11 mouse button number
-	int drag;	// Whether the mouse button is currently held
-	int dx;		// Change in x since last update
-	int dy;		// Change in y since last update
-	int old_x;	// Last x coordinate
-	int old_y;	// Last y coordinate
-	int start_x;	// x coordinate at start of drag
-	int start_y;	// y coordinate at start of drag
-} glhtui_mouse_drag;
+#include "vis.h"
 
 // Latest button+modifier state from X input events
 static unsigned int modifier_state = 0;
 
-static glhtui_mouse_drag drag[] = {
+glhtui_mouse_drag drag[] = {
 	{ .button = 1 }, // left
 	{ .button = 2 }, // middle
 	{ .button = 3 }, // right
@@ -129,7 +116,10 @@ void handle_events(void)
 			continue;
 		}
 
-		// TODO: let visualizations handle events first, as glhtui layers did
+		// This comes first, as in glhtui, so drag[] has the previous movement
+		if (vis_state.datasets) {
+			vis_process_event(&event);
+		}
 
 		/* Handle the event */
 		switch(event.type)

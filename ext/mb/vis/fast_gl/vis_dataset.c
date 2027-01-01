@@ -1454,7 +1454,7 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 
 static void draw_idle_animation(struct dataset *data, float base_alpha)
 {
-	float adjusted_frame = data->idle_speed * vis_state.frame * 60.0 / refresh + 45.0 * abs(data->id);
+	float adjusted_frame = data->idle_speed * vis_state.frame * 60.0 / (gl_win.refresh > 0 ? gl_win.refresh : 60.0) + 45.0 * abs(data->id);
 
 	// Subset start and end, *inclusive*
 	ssize_t start_point = 0;

@@ -5,7 +5,7 @@
 #ifndef HT_VIS_H_
 #define HT_VIS_H_
 
-#include "../glhtui.h"
+#include "fast_gl.h"
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -13,7 +13,29 @@
 #include <time.h>
 #include <errno.h>
 
-#include <nlutils/nlutils.h>
+#include <limits.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "nlutils.h"
+#include "vis_font.h"
+
+#ifndef MIN
+# define MIN(a, b) MIN_NUM(a, b)
+#endif
+#ifndef MAX
+# define MAX(a, b) MAX_NUM(a, b)
+#endif
+
+#ifdef DEBUG
+# define DEBUG_UNUSED
+#else
+# define DEBUG_UNUSED __attribute__((unused))
+#endif
 
 #define TODO() do { ERROR_OUT("\e[33mTODO: implement %s\e[0m\n", __func__); abort(); } while(0)
 
@@ -343,6 +365,11 @@ struct visualization_state {
 /* From vis.c */
 extern struct visualization_state vis_state;
 
+int vis_init(void);
+void vis_cleanup(void);
+void vis_update(void);
+void vis_draw(void);
+
 /* From grid.c */
 void vis_draw_grid_and_axes(struct dataset *data, struct grid *g, struct axes *a, float base_alpha);
 void vis_reset_grid(struct grid *g);
@@ -437,7 +464,7 @@ void vis_update_dataset(struct dataset *d);
 void vis_update_datasets(void);
 
 /* From event.c */
-int vis_process_event(glhtui_layer *l, XEvent *event);
+void vis_process_event(XEvent *event);
 
 /* From command.c */
 void vis_fifo_read_loop(void);
@@ -447,6 +474,8 @@ float vis_clamp_angle(float angle, float *overage_out);
 float atan2_degrees(float y, float x);
 float linear_to_db(float amp);
 float db_to_linear(float amp);
+float random_float(float min, float max);
+double wrap_float(double x, double y);
 void hsv_to_rgb(float h, float s, float v, float *r, float *g, float *b);
 
 /* From mat.c */

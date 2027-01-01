@@ -1,4 +1,3 @@
-#include "../glhtui.h"
 
 #include "vis.h"
 

@@ -9,6 +9,7 @@
  */
 
 #include "fast_gl.h"
+#include "vis.h"
 
 // Including this here to avoid a dependency on libmotif-dev.  This is just for
 // borderless windows.  On 32-bit systems, each field is 32 bits.  On 64-bit
@@ -163,7 +164,7 @@ static int swap_buffers_sync(void)
  * Prints and clears all pending OpenGL errors to stderr, prefixed with the
  * given message.
  */
-static int check_gl_errors(const char *msg)
+int check_gl_errors(const char *msg)
 {
 	GLenum error;
 	int ret = 0;
@@ -552,6 +553,12 @@ static VALUE ruby_kill_window(__attribute__((__unused__)) VALUE self)
 	return Qnil;
 }
 
+// Returns true if the window has been opened and not closed.
+static VALUE ruby_is_open(__attribute__((__unused__)) VALUE self)
+{
+	return gl_win.opened ? Qtrue : Qfalse;
+}
+
 static VALUE ruby_raise_window(__attribute__((__unused__)) VALUE self)
 {
 	if (!gl_win.initialized) {
@@ -640,6 +647,57 @@ static VALUE ruby_clear(__attribute__((__unused__)) VALUE self)
 }
 
 
+/*
+ * Starts the visualization system.  Returns the path to a named pipe that
+ * accepts visualization commands (see vis.c).
+ */
+static VALUE ruby_vis_init(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.initialized) {
+		rb_raise(rb_eRuntimeError, "Cannot start visualization; GL is not initialized");
+	}
+
+	if (vis_state.datasets) {
+		rb_raise(rb_eRuntimeError, "Visualization was already started");
+	}
+
+	if (vis_init()) {
+		rb_raise(rb_eRuntimeError, "Unable to start visualization");
+	}
+
+	return rb_str_new_cstr(vis_state.tempfile);
+}
+
+/*
+ * Reads pending commands from the pipe and draws one frame.  Does not swap
+ * buffers.
+ */
+static VALUE ruby_vis_draw(__attribute__((__unused__)) VALUE self)
+{
+	if (!gl_win.initialized || !vis_state.datasets) {
+		rb_raise(rb_eRuntimeError, "Cannot draw; visualization was not started");
+	}
+
+	vis_update();
+
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	vis_draw();
+
+	return Qnil;
+}
+
+/*
+ * Stops the visualization system and deletes its pipe.
+ */
+static VALUE ruby_vis_cleanup(__attribute__((__unused__)) VALUE self)
+{
+	if (vis_state.datasets) {
+		vis_cleanup();
+	}
+
+	return Qnil;
+}
+
 void Init_fast_gl(void)
 {
 	VALUE mb = rb_define_module("MB");
@@ -648,6 +706,7 @@ void Init_fast_gl(void)
 
 	rb_define_module_function(fast_gl, "create_window", ruby_create_window, 4);
 	rb_define_module_function(fast_gl, "kill_window", ruby_kill_window, 0);
+	rb_define_module_function(fast_gl, "open?", ruby_is_open, 0);
 	rb_define_module_function(fast_gl, "raise_window", ruby_raise_window, 0);
 	rb_define_module_function(fast_gl, "lower_window", ruby_lower_window, 0);
 	rb_define_module_function(fast_gl, "set_borderless", ruby_set_borderless, 1);
@@ -655,6 +714,10 @@ void Init_fast_gl(void)
 	rb_define_module_function(fast_gl, "swap_buffers_sync", ruby_swap_buffers_sync, 0);
 	rb_define_module_function(fast_gl, "handle_events", ruby_handle_events, 0);
 	rb_define_module_function(fast_gl, "clear", ruby_clear, 0);
+
+	rb_define_module_function(fast_gl, "vis_init", ruby_vis_init, 0);
+	rb_define_module_function(fast_gl, "vis_draw", ruby_vis_draw, 0);
+	rb_define_module_function(fast_gl, "vis_cleanup", ruby_vis_cleanup, 0);
 
 	RB_GC_GUARD(fast_gl); // TODO: remove when fast_gl is used
 }

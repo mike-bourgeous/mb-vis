@@ -4,11 +4,9 @@
  */
 #include "vis.h"
 
-static int keypress(KeySym key, int shift, int control, int alt)
+static void keypress(KeySym key, int shift, int control, int alt)
 {
-	int handled = 0;
-
-	/* Not all keys will be passed to the layer - some keys will be kept by the global handler (such as Esc) */
+	// event.c also handles some keys (such as Esc)
 	switch(key) {
 		case XK_1:
 			if (alt) {
@@ -202,14 +200,10 @@ static int keypress(KeySym key, int shift, int control, int alt)
 			}
 			break;
 	}
-
-	return handled;
 }
 
-int vis_process_event(__attribute__((unused)) glhtui_layer *l, XEvent *event)
+void vis_process_event(XEvent *event)
 {
-	int handled = 0;
-
 	switch(event->type)
 	{
 		case MotionNotify:
@@ -291,13 +285,10 @@ int vis_process_event(__attribute__((unused)) glhtui_layer *l, XEvent *event)
 			break;
 
 		case KeyPress:
-			handled = keypress(XLookupKeysym(&event->xkey, 0), event->xkey.state & ShiftMask, event->xkey.state & ControlMask, event->xkey.state & Mod1Mask);
+			keypress(XLookupKeysym(&event->xkey, 0), event->xkey.state & ShiftMask, event->xkey.state & ControlMask, event->xkey.state & Mod1Mask);
 			break;
 
 		default:
 			break;
 	}
-
-	/* Return GLHTUI_HANDLED if the event was used */
-	return handled;
 }

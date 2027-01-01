@@ -1,5 +1,5 @@
 /*
- * Data visualization layer for glhtui.  Super hackish and based on ancient
+ * Data visualization, copied from a glhtui plugin.  Super hackish and based on ancient
  * code; should rewrite with something modern.
  * (C)2018-2020 Mike Bourgeous
  *
@@ -31,20 +31,25 @@
 
 struct visualization_state vis_state;
 
+static glhtui_glyphset *load_font(const char *filename)
+{
+	glhtui_glyphset *font = render_glyphset(filename, 300);
+
+	if (font == NULL) {
+		ERROR_OUT("Error rendering font %s\n", filename);
+	}
+
+	return font;
+}
+
 /* Initialize the layer */
-static int init_layer(__attribute__((unused)) glhtui_layer *layer)
+int vis_init(void)
 {
 	INFO_OUT("Visualization layer init\n");
 
-	vis_state.label_font = render_glyphset("/usr/share/glhtui/DejaVuSans.ttf", 300);
-	if(vis_state.label_font == NULL) {
-		ERROR_OUT("Error rendering label font\n");
-		return -1;
-	}
-
-	vis_state.mono_font = render_glyphset("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 300);
-	if(vis_state.mono_font == NULL) {
-		ERROR_OUT("Error rendering monospace font\n");
+	vis_state.label_font = load_font("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+	vis_state.mono_font = load_font("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");
+	if (vis_state.label_font == NULL || vis_state.mono_font == NULL) {
 		return -1;
 	}
 
@@ -133,7 +138,7 @@ static int init_layer(__attribute__((unused)) glhtui_layer *layer)
 }
 
 /* Clean up before unloading the layer */
-static void cleanup_layer(__attribute__((unused)) glhtui_layer *layer)
+void vis_cleanup(void)
 {
 	INFO_OUT("Visualization layer cleanup\n");
 
@@ -163,14 +168,17 @@ static void cleanup_layer(__attribute__((unused)) glhtui_layer *layer)
 	nl_fifo_destroy(vis_state.datasets);
 	vis_state.datasets = NULL;
 
-	DEBUG_OUT("Deleting font\n");
+	DEBUG_OUT("Deleting fonts\n");
 	delete_glyphset(vis_state.label_font);
+	delete_glyphset(vis_state.mono_font);
 
 	free(vis_state.line);
+
+	memset(&vis_state, 0, sizeof(vis_state));
 }
 
 /* Update the state of the layer - called once per screen refresh (even if frame rate is lagging) (this may no longer be true in 2022?) */
-static void update_layer(__attribute__((unused)) glhtui_layer *l)
+void vis_update(void)
 {
 	if (vis_state.frame_delay > 0) {
 		vis_state.frame_delay--;
@@ -187,7 +195,7 @@ static void update_layer(__attribute__((unused)) glhtui_layer *l)
 }
 
 /* Draw the layer */
-static void draw_layer(__attribute__((unused)) glhtui_layer *layer)
+void vis_draw(void)
 {
 	DEBUG_OUT("Entering visualization plugin draw_layer\n");
 
@@ -251,20 +259,3 @@ static void draw_layer(__attribute__((unused)) glhtui_layer *layer)
 
 	glDisable(GL_ALPHA_TEST);
 }
-
-/* Layer info used by glhtui to load the layer */
-glhtui_layer _LAYER_INFO = {
-	/* Info */
-	.name = "Data visualization",
-	.author = "Mike Bourgeous",
-
-	/* Callbacks */
-	.init = init_layer,
-	.cleanup = cleanup_layer,
-	.update_layer = update_layer,
-	.draw_layer = draw_layer,
-	.process_event = vis_process_event,
-
-	/* Attributes */
-	.group = GLHTUI_BACKGROUND,
-};

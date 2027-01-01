@@ -15,6 +15,15 @@ RSpec.describe(MB::Vis::GL) do
       expect(described_class.poll).to be(true)
     end
 
+    it 'can display visualizations from a pipe' do
+      described_class.open('mb-vis spec', width: 320, height: 240)
+      path = MB::Vis::FastGL.vis_init
+      File.write(path, File.read('spec/vis_testcases/polar_grid.txt'))
+      MB::Vis::FastGL.vis_draw
+
+      expect { MB::Vis::FastGL.vis_cleanup }.to change { File.exist?(path) }.from(true).to(false)
+    end
+
     it 'can reopen a window after closing it' do
       described_class.open('mb-vis spec', width: 320, height: 240)
       described_class.close

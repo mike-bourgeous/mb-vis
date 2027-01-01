@@ -446,7 +446,7 @@ static float alias_acosf(float x, int alias)
 
 // Returns nonzero if v is outside the range [-1, 1].
 #define CHECK_SINCOS_RANGE(v) check_sincos_range(v, #v)
-static int check_sincos_range(float v, char *name)
+static int check_sincos_range(float v, const char *name)
 {
 	if (v < -1.000001 || v > 1.000001 || !isfinite(v)) {
 		INFO_OUT("\e[33m%s == %.12f (expecting -1..1)\n", name, v); // XXX DEBUG

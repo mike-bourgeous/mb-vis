@@ -756,7 +756,7 @@ static void dataset_axes(struct dataset *data, char *args)
 // Sets value to the parsed value for a valid float.
 // Leaves value unmodified for an unparseable value.
 // Returns 1 on successful parse if present, 0 if not present, or negative on error.
-static int parse_clip_optional_float(char *field_name, char *text, float *value)
+static int parse_clip_optional_float(const char *field_name, char *text, float *value)
 {
 	if (!strcmp(text, "-")) {
 		*value = 0;
@@ -1136,28 +1136,12 @@ void vis_fifo_read_loop(void)
 			} else if(!strcmp(line, "HOME\n")) {
 				vis_reset_camera(&vis_state.camera);
 			} else if(!nl_strstart(line, "RECORD ")) {
-				// Start recording to the given file or fifo under /tmp/
-				char *filename = line + 7;
-				if (nl_strstart(filename, "/tmp/")) {
-					ERROR_OUT("Recording filename must start with /tmp/\n");
-				} else if (strstr(filename, "..")) {
-					ERROR_OUT("Recording filename must not contain '..'\n");
-				} else {
-					if (!nl_strend(filename, "\n")) {
-						// Remove the trailing newline
-						filename[strlen(filename) - 1] = 0;
-					}
-					INFO_OUT("Recording to '%s'\n", filename);
-					start_recording(RECORD_RAW, filename);
-				}
+				// TODO: port recording and screenshots from glhtui
+				ERROR_OUT("Recording is not supported yet\n");
 			} else if(!strcmp(line, "END_RECORDING\n")) {
-				INFO_OUT("Stopping recording.\n");
-				end_recording();
+				ERROR_OUT("Recording is not supported yet\n");
 			} else if(!strcmp(line, "PNG\n")) {
-				INFO_OUT("Saving one PNG image.\n");
-				if (save_png == 0) {
-					save_png = 1;
-				}
+				ERROR_OUT("Saving PNG images is not supported yet\n");
 			} else if(!nl_strstart(line, "DATASET ")) {
 				vis_dataset_command(line + 8);
 			} else if(!strcmp(line, "DEBUG\n")) {
@@ -1225,12 +1209,14 @@ void vis_fifo_read_loop(void)
 			} else if(!strcmp(line, "LOG\n") || !nl_strstart(line, "LOG ")) {
 				INFO_OUT("\e[1;33mClient log message: -----------------------------\e[22m\n\t%s\e[0m\n", line + 3);
 			} else {
-				char *escline = nl_strndup_term(line, linelen);
-				size_t esclen = linelen;
-				size_t escsize = linelen;
-				nl_escape_data(&escline, &esclen, &escsize, 1);
+				// Don't send control characters to the terminal
+				for (ssize_t i = 0; i < linelen; i++) {
+					if (line[i] < 0x20 || line[i] > 0x7e) {
+						line[i] = '?';
+					}
+				}
 
-				ERROR_OUT("Unknown line of %zu bytes:\n'%s'\n", linelen, escline);
+				ERROR_OUT("Unknown line of %zd bytes:\n'%s'\n", linelen, line);
 			}
 		}
 

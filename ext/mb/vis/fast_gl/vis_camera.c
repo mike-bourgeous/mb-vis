@@ -3,7 +3,6 @@
  * (C)2020 Mike Bourgeous
  */
 
-#include "../glhtui.h"
 #include "vis.h"
 
 #define SCALE_OFFSET 1.15
@@ -99,7 +98,7 @@ void vis_set_camera_zoom(struct camera *camera, float zoom)
 // Moves the camera by a number of pixels at Z=0 in each dimension.
 void vis_move_camera(struct camera *camera, int x, int y, int yspan)
 {
-	float mult = camera->input.yspan / yres * powf(FOV_OFFSET, camera->input.zoom);
+	float mult = camera->input.yspan / gl_win.height * powf(FOV_OFFSET, camera->input.zoom);
 
 	vis_set_camera_pos(
 			camera,
@@ -267,7 +266,7 @@ void vis_apply_camera(struct camera *camera, int apply_zoom, int apply_scale, in
 	glPushMatrix();
 	glLoadIdentity();
 
-	gluPerspective(fov, aspect, MAX_NUM(0.1, zplane - 10), zplane + 20);
+	gluPerspective(fov, gl_win.aspect, MAX_NUM(0.1, zplane - 10), zplane + 20);
 
 	glMatrixMode(GL_MODELVIEW);
 	glPushMatrix();

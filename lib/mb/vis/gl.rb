@@ -18,6 +18,26 @@ module MB
         FastGL.init_gl(true, true)
       end
 
+      # Opens a window and displays visualizations until the user closes it.
+      # Visualization commands are read from a named pipe (see vis.c for some of
+      # the commands), which should be written to by another process.
+      #
+      # Yields the path to the pipe, if a block is given.  Parameters are the
+      # same as for #open.
+      def run(...)
+        self.open(...)
+        path = FastGL.vis_init
+        yield path if block_given?
+
+        while poll
+          FastGL.vis_draw
+          swap
+        end
+      ensure
+        FastGL.vis_cleanup
+        close if FastGL.open?
+      end
+
       # Closes the OpenGL window.
       def close
         FastGL.kill_window

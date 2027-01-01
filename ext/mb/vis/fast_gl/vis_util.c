@@ -115,3 +115,16 @@ void hsv_to_rgb(float h, float s, float v, float *r, float *g, float *b)
 			break;
 	}
 }
+
+// Returns a random number between min and max.
+float random_float(float min, float max)
+{
+	return min + (max - min) * ((float)rand() / (float)RAND_MAX);
+}
+
+// Wraps x to the range from 0 (inclusive) to y (exclusive).
+double wrap_float(double x, double y)
+{
+	double wrapped = fmod(x, y);
+	return wrapped < 0 ? wrapped + y : wrapped;
+}
