@@ -60,11 +60,10 @@ SHARED_DIRS="memory:projects/-mb-vis/memory skills:skills plans:plans rules:rule
 # container.
 LOCAL_GH="${LOCAL_GH:-$HOME/.mb-vis-gh}"
 # Folders to mount every time, per machine and never shared.  Each line has a
-# host folder, its path in the container, and ro or rw.  The host folder can have
-# spaces, without quotes.  --ro and --mount replace a line with the same path in
-# the container.
+# host folder, its path in the container, and ro or rw.  Paths with spaces need
+# quotes.  --ro and --mount replace a line with the same path in the container.
 #   ~/devel/mb-util   /mb-util   ro
-#   ~/My Videos       /videos    ro   # comment
+#   "~/My Videos"     /videos    ro   # comment
 LOCAL_MOUNTS="${LOCAL_MOUNTS:-$HOME/.mb-vis-mounts}"
 # X11 login cookie for --x11, rewritten each time this script runs because it
 # changes with every desktop login.  Mounted at /x11.
@@ -178,25 +177,39 @@ if [[ $x11 = 1 ]]; then
 	fi
 fi
 
+# Prints a string without the quotes around it, if there are any.
+unquote()
+{
+	if [[ "$1" = [\"\']* ]]; then
+		printf '%s' "${1:1:${#1}-2}"
+	else
+		printf '%s' "$1"
+	fi
+}
+
 # Prints HOST:CONTAINER:MODE for each line of $LOCAL_MOUNTS that isn't replaced
 # by a command line option.
 listed_mounts()
 {
 	local line host ctr mode spec number=0
-	# Everything before the last two columns is the host folder.  Colons
-	# separate the parts of a mount, so they can't be in a path.
-	local format='^([/~][^:]*[^:[:space:]])[[:space:]]+(/[^:[:space:]]+)[[:space:]]+(ro|rw)([[:space:]]+#.*)?$'
+	local path="(\"[^\"]*\"|'[^']*'|[^[:space:]\"']+)"
+	local format="^$path[[:space:]]+$path[[:space:]]+(ro|rw)([[:space:]]+#.*)?\$"
 	[[ -f "$LOCAL_MOUNTS" ]] || return 0
 	while read -r line || [[ -n "$line" ]]; do
 		number=$((number + 1))
+		host= ctr= mode=
 		[[ -z "$line" || "$line" = \#* ]] && continue
-		if ! [[ "$line" =~ $format ]]; then
+		if [[ "$line" =~ $format ]]; then
+			host="$(unquote "${BASH_REMATCH[1]}")"
+			ctr="$(unquote "${BASH_REMATCH[2]}")"
+			mode="${BASH_REMATCH[3]}"
+		fi
+		# Colons separate the parts of a mount, so they can't be in a path
+		if [[ "$host" != [/~]* || "$ctr" != /* || "$host$ctr" = *:* ]]; then
 			echo "$LOCAL_MOUNTS line $number should be: HOST_FOLDER CONTAINER_PATH ro|rw" >&2
+			echo "(with quotes around paths that have spaces, and no colons)" >&2
 			return 1
 		fi
-		host="${BASH_REMATCH[1]}"
-		ctr="${BASH_REMATCH[2]}"
-		mode="${BASH_REMATCH[3]}"
 		for spec in ${extra_mounts[@]+"${extra_mounts[@]}"}; do
 			spec="${spec#*:}"
 			[[ "${spec%%:*}" = "$ctr" ]] && continue 2
