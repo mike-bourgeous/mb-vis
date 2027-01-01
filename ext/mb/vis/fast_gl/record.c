@@ -76,13 +76,13 @@ void start_recording(const char *name)
 			return;
 		}
 
-		INFO_OUT("Recording to a new file '%s'\n", name);
+		PRINT_OUT("Recording to a new file '%s'\n", name);
 		oflags |= O_WRONLY;
 	} else if (S_ISFIFO(statbuf.st_mode)) {
-		INFO_OUT("Recording to fifo '%s'\n", name);
+		PRINT_OUT("Recording to fifo '%s'\n", name);
 		oflags |= O_SYNC | O_RDWR;
 	} else if (S_ISREG(statbuf.st_mode)) {
-		INFO_OUT("Recording to existing file '%s'\n", name);
+		PRINT_OUT("Recording to existing file '%s'\n", name);
 		oflags |= O_TRUNC | O_WRONLY;
 	} else {
 		ERROR_OUT("Output file is neither a file nor a fifo\n");
@@ -95,7 +95,7 @@ void start_recording(const char *name)
 		return;
 	}
 
-	INFO_OUT("Frames are %dx%d BGRA at %.4fHz\n", gl_win.width, gl_win.height, gl_win.refresh);
+	PRINT_OUT("Frames are %dx%d BGRA at %.4fHz\n", gl_win.width, gl_win.height, gl_win.refresh);
 
 	clock_gettime(CLOCK_MONOTONIC, &rec_start);
 	last_log = rec_start;
@@ -248,11 +248,11 @@ static void record_next_frame(void)
 void end_recording(void)
 {
 	if (!recording_active()) {
-		WARNING_OUT("Recording is not active; cannot end recording.\n");
+		INFO_OUT("There is no recording to end.\n");
 		return;
 	}
 
-	INFO_OUT("Ending recording\n");
+	PRINT_OUT("Ending recording\n");
 
 	// Stop now if we are already trying to stop and get called again
 	if (recording_state == RECORDING_DRAINING) {
@@ -331,7 +331,7 @@ static void write_png(void)
 
 	// The stride is negative because OpenGL's first row is at the bottom
 	if (png_image_write_to_file(&image, name, 0, pixels, -stride, NULL)) {
-		INFO_OUT("Saved %s\n", name);
+		PRINT_OUT("Saved %s\n", name);
 	} else {
 		ERROR_OUT("Error saving %s: %s\n", name, image.message);
 	}

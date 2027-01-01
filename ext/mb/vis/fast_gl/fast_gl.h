@@ -5,6 +5,7 @@
 #define MB_VIS_FAST_GL_H_
 
 #include <math.h>
+#include <stdatomic.h>
 #include <ruby.h>
 
 // This code doesn't use symbol lookup like GL apps should
@@ -34,22 +35,30 @@
 # define DEBUG_OUT_EX(...)
 #endif /* DEBUG */
 
-/*
- * Behaves similarly to printf(...), but adds file, line, and function
- * information, as well as a timestamp and the name of the current thread.
- */
-#define INFO_OUT(...) {\
-	fprintf(stderr, "%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
+#ifdef __FILE_NAME__
+# define LOG_FILE __FILE_NAME__ // Without the path
+#else
+# define LOG_FILE __FILE__
+#endif
+
+// Whether to print INFO_OUT messages (see FastGL.verbose=)
+extern atomic_int verbose;
+
+// For things that the user asked for, like debugging info.  Always printed.
+#define PRINT_OUT(...) {\
+	fprintf(stderr, "%s:%d: %s():\t", LOG_FILE, __LINE__, __func__);\
 	fprintf(stderr, __VA_ARGS__);\
 }
-#define INFO_OUT_EX(...) fprintf(stderr, __VA_ARGS__)
+
+// For things that are only interesting when something is wrong.
+#define INFO_OUT(...) { if (atomic_load_explicit(&verbose, memory_order_relaxed)) { PRINT_OUT(__VA_ARGS__); } }
 
 /*
  * Behaves similarly to fprintf(stderr, ...), but adds file, line, and function
  * information, as well as a timestamp and the name of the current thread.
  */
 #define ERROR_OUT(...) {\
-	fprintf(stderr, "\e[0;1m%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
+	fprintf(stderr, "\e[0;1m%s:%d: %s():\t", LOG_FILE, __LINE__, __func__);\
 	fprintf(stderr, __VA_ARGS__);\
 	fprintf(stderr, "\e[0m");\
 }
@@ -65,7 +74,7 @@
  * the current thread.
  */
 #define ERRNO_OUT(...) {\
-	fprintf(stderr, "\e[0;1m%s:%d: %s():\t", __FILE__, __LINE__, __func__);\
+	fprintf(stderr, "\e[0;1m%s:%d: %s():\t", LOG_FILE, __LINE__, __func__);\
 	fprintf(stderr, __VA_ARGS__);\
 	fprintf(stderr, ": %d (%s)\e[0m\n", errno, strerror(errno));\
 }
@@ -75,8 +84,7 @@
 
 #define ERROR_OUT2(...) ERROR_OUT_EX(__VA_ARGS__)
 
-#define WARNING_OUT(...) { INFO_OUT("Warning: "); INFO_OUT_EX(__VA_ARGS__); }
-#define WARNING_OUT2(...) INFO_OUT_EX(__VA_ARGS__)
+#define WARNING_OUT(...) { PRINT_OUT("Warning: "); fprintf(stderr, __VA_ARGS__); }
 
 #define DEBUG_OUT2(...) DEBUG_OUT_EX(__VA_ARGS__)
 

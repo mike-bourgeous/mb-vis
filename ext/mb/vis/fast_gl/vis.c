@@ -143,12 +143,6 @@ void vis_draw(void)
 	const struct nl_fifo_element *marker = NULL;
 	while((d = nl_fifo_next(vis_state.datasets, &marker))) {
 		if (d->id >= 0) {
-			// This feels clunky; maybe try to tidy up this logic
-			if (vis_state.draw_frame > 10 && d->last_frame + 10 <= vis_state.draw_frame) {
-				ERROR_OUT("\e[33mDataset %d hasn't been drawn in a while; possible parent/child cycle\e[0m\n", d->id);
-				d->last_frame = vis_state.draw_frame + 1200;
-			}
-
 			if (d->parent) {
 				DEBUG_OUT("Skipping dataset %d; its parent will draw it.\n", d->id);
 				continue;

@@ -340,7 +340,7 @@ void vis_unapply_scalerot(struct camera *camera, int scale, int rot)
 // Logs the camera state to stderr.
 void vis_log_camera_state(struct camera_state *camera)
 {
-	INFO_OUT("Camera state:\n\tfov=%f, zoom=%f\n\tx=%f, y=%f, z=%f\n\txr=%f, yr=%f, zr=%f\n\txs=%f, ys=%f, zs=%f\n\txrv=%f, yrv=%f, zrv=%f\n",
+	PRINT_OUT("Camera state:\n\tfov=%f, zoom=%f\n\tx=%f, y=%f, z=%f\n\txr=%f, yr=%f, zr=%f\n\txs=%f, ys=%f, zs=%f\n\txrv=%f, yrv=%f, zrv=%f\n",
 			camera->fov, camera->zoom,
 			camera->xtrans, camera->ytrans, camera->yspan,
 			camera->xrot, camera->yrot, camera->zrot,

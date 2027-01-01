@@ -65,6 +65,10 @@ from a file:
 bin/vis spec/vis_testcases/polar_grid.txt
 ```
 
+Only errors and warnings are printed.  To see more about what the window is
+doing, set the `MB_VIS_VERBOSE` environment variable to 1, or use
+`MB::Vis::FastGL.verbose = true`.
+
 ## Development
 
 After checking out the repo, run `bin/setup` to install dependencies. Then, run

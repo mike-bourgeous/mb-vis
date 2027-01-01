@@ -803,7 +803,7 @@ void vis_debug_grid(struct grid *g, int forced)
 #endif
 
 	if (debug || forced) {
-		INFO_OUT("\n\tmode = %d\n"
+		PRINT_OUT("\n\tmode = %d\n"
 				"\talpha = %f\tline_size = %f\n"
 				"\tr = %f\tg = %f\tb = %f\n"
 				"\txmin = %f\txcen = %f\txmax = %f\txstep=%f\n"
@@ -836,7 +836,7 @@ void vis_debug_axes(DEBUG_UNUSED struct axes *a, int forced)
 #endif
 
 	if (debug || forced) {
-		INFO_OUT("\n\tmode = %d\n"
+		PRINT_OUT("\n\tmode = %d\n"
 				"\txmin = %f\txcen = %f\txmax = %f\txstep=%f\n"
 				"\tymin = %f\tycen = %f\tymax = %f\tystep=%f\n"
 				"\tzmin = %f\tzcen = %f\tzmax = %f\tzstep=%f\n"

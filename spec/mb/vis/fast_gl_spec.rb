@@ -25,7 +25,8 @@ RSpec.describe(MB::Vis::FastGL) do
     def draw(*items)
       restart
       described_class.push(
-        "LOCK_FRAMES\nRESET\nDATASET 0 HIDE\nDATASET 1 GRID off\nDATASET 1 DRAW LINES", *items,
+        "LOCK_FRAMES\nRESET\nDATASET 0 HIDE\nDATASET 0 JUMP", *(['FRAME'] * 31), # the camera zooms in for 30 frames
+        "DATASET 1 GRID off\nDATASET 1 DRAW LINES", *items,
         "DATASET 1 PUSH\nRECORD #{file}\nFRAME\nEND_RECORDING\nFRAME"
       )
       MB::Vis::GL.stop(drain: 10) # finishes writing the file
@@ -95,6 +96,46 @@ RSpec.describe(MB::Vis::FastGL) do
       fill_queue
       Thread.new { sleep 0.3 and MB::Vis::GL.stop }
       expect { Timeout.timeout(5) { described_class.push(many_points) } }.to raise_error(/not started/)
+    end
+  end
+
+  describe 'messages', skip: ENV['DISPLAY'].to_s.empty? && 'DISPLAY is not set' do
+    around do |example|
+      verbose = described_class.verbose?
+      example.run
+    ensure
+      described_class.verbose = verbose
+    end
+
+    # Runs commands in a new window
+    def run_commands(*commands)
+      MB::Vis::GL.start('messages', width: 100, height: 100)
+      described_class.push(*commands)
+      described_class.state
+    ensure
+      MB::Vis::GL.stop
+    end
+
+    it 'are not printed when nothing is wrong' do
+      described_class.verbose = false
+      expect { run_commands('DATASET 1 HIDE', 'DATASET 2 PARENT 1', 'FRAME') }
+        .not_to output(/Dataset|NaN|finite|init|cleanup/).to_stderr_from_any_process
+    end
+
+    it 'have details when verbose' do
+      described_class.verbose = true
+      expect { run_commands('DATASET 1 HIDE') }
+        .to output(/vis.c:\d+: vis_init.*creating it/m).to_stderr_from_any_process
+    end
+
+    it 'are printed for debugging commands even if not verbose' do
+      described_class.verbose = false
+      expect { run_commands('DATASET 1 DEBUG') }.to output(/Dataset 1:/).to_stderr_from_any_process
+    end
+
+    it 'say when datasets are their own parents' do
+      expect { run_commands('DATASET 1 PARENT 2', 'DATASET 2 PARENT 1') }
+        .to output(/Datasets 2 and 1 are each other's parents/).to_stderr_from_any_process
     end
   end
 

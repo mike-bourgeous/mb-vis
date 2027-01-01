@@ -247,7 +247,6 @@ void vis_set_dataset_parent(struct dataset *data, struct dataset *parent)
 	}
 
 	data->parent = parent;
-	data->debug_next = 1; // XXX
 
 	if (parent) {
 		if (parent->id <= 0) {
@@ -266,9 +265,12 @@ void vis_set_dataset_parent(struct dataset *data, struct dataset *parent)
 					p_xf,
 					(struct vis_vec4){ .v = { data->s_x, data->s_y, data->s_z, 1 } }
 					);
-			data->s_x = offset.x;
-			data->s_y = offset.y;
-			data->s_z = offset.z;
+
+			// A new parent's scale is still zero, which can't be inverted
+			int valid = isfinite(offset.x) && isfinite(offset.y) && isfinite(offset.z);
+			data->s_x = valid ? offset.x : data->x;
+			data->s_y = valid ? offset.y : data->y;
+			data->s_z = valid ? offset.z : data->z;
 
 			// Multiply existing rotation by the prerot matrix, then
 			// convert to x, y, z. TODO: follow parent chain
@@ -318,6 +320,22 @@ void vis_set_dataset_parent(struct dataset *data, struct dataset *parent)
 			nl_fifo_put(parent->children, data);
 		}
 	}
+}
+
+// Returns nonzero if the dataset is one of its own parents, directly or not.
+// Nothing draws datasets like that, or their children.
+int vis_dataset_in_cycle(struct dataset *data)
+{
+	// The limit is for when the dataset only leads to a cycle
+	int limit = vis_state.datasets->count;
+
+	for (struct dataset *d = data->parent; d && limit > 0; d = d->parent, limit--) {
+		if (d == data) {
+			return 1;
+		}
+	}
+
+	return 0;
 }
 
 static void clear_dataset(struct dataset *data)
@@ -1139,8 +1157,8 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 #endif
 
 	if (debug || forced || data->debug_next) {
-		INFO_OUT("There are %u datasets\n", vis_state.datasets->count);
-		INFO_OUT("\e[1;33mScratch dataset:\e[0m\n\t\e[36m%zu valid points, %zu point buffer size, %u labels\n"
+		PRINT_OUT("There are %u datasets\n", vis_state.datasets->count);
+		PRINT_OUT("\e[1;33mScratch dataset:\e[0m\n\t\e[36m%zu valid points, %zu point buffer size, %u labels\n"
 				"points buffer: \e[1m%p\e[22m, labels list: \e[1m%p\e[22m\n"
 				"\tsubset start at \e[1m%zd\e[22m, length \e[1m%zd\e[22m\n"
 				"\toffincr=%d xoff=\e[1m%.3f\e[22m yoff=\e[1m%.3f\e[22m zoff=\e[1m%.3f\e[22m\n"
@@ -1162,7 +1180,7 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 			snprintf(dset_parent, 32, "%d", data->parent->id);
 		}
 
-		INFO_OUT("\e[1;%dmDataset %d:\e[0m\n\t\e[1;36m%zu\e[22m valid points, \e[1m%zu\e[22m point buffer size, \e[1m%u\e[22m labels\n"
+		PRINT_OUT("\e[1;%dmDataset %d:\e[0m\n\t\e[1;36m%zu\e[22m valid points, \e[1m%zu\e[22m point buffer size, \e[1m%u\e[22m labels\n"
 				"\t%d points buffer: \e[1m%p\e[22m, labels list: \e[1m%p\e[22m\n"
 				"\t%d subset start at \e[1m%zd\e[22m, length \e[1m%zd\e[22m\n"
 				"\t%d offincr=\e[1m%d\e[22m xoff=\e[1m%.3f\e[22m yoff=\e[1m%.3f\e[22m zoff=\e[1m%.3f\e[22m\n"
@@ -1219,7 +1237,7 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 			struct point *p = &data->points[i];
 			switch(p->point_type) {
 				case POINT_DATA:
-					INFO_OUT("Point %zu: x=%f y=%f z=%f r=%f g=%f b=%f a=%f d=%d\n",
+					PRINT_OUT("Point %zu: x=%f y=%f z=%f r=%f g=%f b=%f a=%f d=%d\n",
 							i, p->p.x, p->p.y, p->p.z,
 							p->p.r, p->p.g, p->p.b, p->p.a,
 							p->p.disconnect
@@ -1227,16 +1245,16 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 					break;
 
 				case POINT_BREAK:
-					INFO_OUT("Point %zu: break: mode=%d, thickness=%f\n",
+					PRINT_OUT("Point %zu: break: mode=%d, thickness=%f\n",
 							i, p->b.mode, p->b.thickness);
 					break;
 
 				case POINT_GRID:
-					INFO_OUT("Point %zu: grid\n", i);
+					PRINT_OUT("Point %zu: grid\n", i);
 					break;
 
 				case POINT_AXES:
-					INFO_OUT("Point %zu: axes\n", i);
+					PRINT_OUT("Point %zu: axes\n", i);
 					break;
 			}
 		}
@@ -1244,12 +1262,12 @@ void vis_debug_dataset(struct dataset *data, int forced, int show_modelview)
 		if (show_modelview) {
 			struct vis_mat4 mv;
 			glGetFloatv(GL_MODELVIEW_MATRIX, mv.v);
-			INFO_OUT("\e[1;38;5;24mDataset %d modelview matrix:\e[22m\n", data->id);
+			PRINT_OUT("\e[1;38;5;24mDataset %d modelview matrix:\e[22m\n", data->id);
 			vis_mat_print(stderr, mv);
 			fprintf(stderr, "\e[0m");
 		}
 
-		INFO_OUT("\e[1;38;5;26mDataset %d computed matrix:\e[22m\n", data->id);
+		PRINT_OUT("\e[1;38;5;26mDataset %d computed matrix:\e[22m\n", data->id);
 		vis_mat_print(stderr, vis_dataset_transform(data));
 		fprintf(stderr, "\e[0m");
 

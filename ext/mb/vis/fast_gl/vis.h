@@ -444,6 +444,7 @@ void vis_reset_dataset_transform(struct dataset *data);
 void vis_unapply_dataset_scalerot(struct dataset *data, int scale, int rot);
 
 void vis_set_dataset_parent(struct dataset *data, struct dataset *parent);
+int vis_dataset_in_cycle(struct dataset *data);
 
 void vis_reset_dataset_clip(struct dataset *data);
 void vis_set_dataset_clip(struct dataset *data, const struct clip *clip);

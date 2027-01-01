@@ -7,12 +7,12 @@
 #include "vis.h"
 
 #include <ruby/thread.h>
-#include <stdatomic.h>
 
 // The X protocol uses 16 bits for sizes, and some servers treat them as signed
 #define MAX_WINDOW_SIZE 32767
 
 gl_window gl_win;
+atomic_int verbose;
 
 /*
  * Prints and clears all pending OpenGL errors to stderr, prefixed with the
@@ -318,8 +318,27 @@ static VALUE ruby_vis_cleanup(__attribute__((__unused__)) VALUE self)
 	return Qnil;
 }
 
+/*
+ * Sets whether to print details about what the window is doing.  Errors,
+ * warnings, and anything that was asked for (like debugging info) are always
+ * printed.  This is off unless the MB_VIS_VERBOSE environment variable is 1.
+ */
+static VALUE ruby_set_verbose(__attribute__((__unused__)) VALUE self, VALUE value)
+{
+	atomic_store(&verbose, RTEST(value));
+	return value;
+}
+
+static VALUE ruby_is_verbose(__attribute__((__unused__)) VALUE self)
+{
+	return atomic_load(&verbose) ? Qtrue : Qfalse;
+}
+
 void Init_fast_gl(void)
 {
+	const char *verbose_env = getenv("MB_VIS_VERBOSE");
+	atomic_store(&verbose, verbose_env && !strcmp(verbose_env, "1"));
+
 	VALUE mb = rb_define_module("MB");
 	VALUE vis = rb_define_module_under(mb, "Vis");
 	VALUE fast_gl = rb_define_module_under(vis, "FastGL");
@@ -333,6 +352,8 @@ void Init_fast_gl(void)
 	rb_define_module_function(fast_gl, "swap_buffers_sync", ruby_swap_buffers_sync, 0);
 	rb_define_module_function(fast_gl, "handle_events", ruby_handle_events, 0);
 	rb_define_module_function(fast_gl, "clear", ruby_clear, 0);
+	rb_define_module_function(fast_gl, "verbose=", ruby_set_verbose, 1);
+	rb_define_module_function(fast_gl, "verbose?", ruby_is_verbose, 0);
 
 	rb_define_module_function(fast_gl, "vis_init", ruby_vis_init, 0);
 	rb_define_module_function(fast_gl, "vis_draw", ruby_vis_draw, 0);

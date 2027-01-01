@@ -778,6 +778,10 @@ static void reparent_dataset(struct dataset *data, char *args)
 	}
 
 	vis_set_dataset_parent(data, d2);
+
+	if (vis_dataset_in_cycle(data)) {
+		ERROR_OUT("Datasets %d and %d are each other's parents, so they won't be drawn\n", data->id, id);
+	}
 }
 
 static void vis_dataset_command(char *line)
@@ -1057,13 +1061,13 @@ static int run_command(char *line, ssize_t linelen)
 		} else if(!nl_strstart(line, "DATASET ")) {
 			vis_dataset_command(line + 8);
 		} else if(!strcmp(line, "DEBUG\n")) {
-			INFO_OUT("\e[35m====== DEBUG INFO ======\e[0m\n\n\n");
+			PRINT_OUT("\e[35m====== DEBUG INFO ======\e[0m\n\n\n");
 			struct dataset *d;
 			const struct nl_fifo_element *iter = NULL;
 			while((d = nl_fifo_next(vis_state.datasets, &iter))) {
 				vis_debug_dataset(d, 1, 1);
 			}
-			INFO_OUT("\e[35m====== END DEBUG INFO ======\e[0m\n\n\n");
+			PRINT_OUT("\e[35m====== END DEBUG INFO ======\e[0m\n\n\n");
 		} else if(!nl_strstart(line, "BEGIN ") || !strcmp(line, "BEGIN\n")) {
 			// Start a new legacy data set (TODO: remove this when all code has been converted to use DATASET command)
 			DEBUG_OUT("Starting new dataset (ignoring size)\n");
@@ -1117,7 +1121,7 @@ static int run_command(char *line, ssize_t linelen)
 		} else if(!nl_strstart(line, "DATA ")) {
 			add_datapoint(line);
 		} else if(!strcmp(line, "LOG\n") || !nl_strstart(line, "LOG ")) {
-			INFO_OUT("\e[1;33mClient log message: -----------------------------\e[22m\n\t%s\e[0m\n", line + 3);
+			PRINT_OUT("\e[1;33mClient log message: -----------------------------\e[22m\n\t%s\e[0m\n", line + 3);
 		} else {
 			// Don't send control characters to the terminal
 			for (ssize_t i = 0; i < linelen; i++) {

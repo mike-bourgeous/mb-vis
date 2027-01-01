@@ -145,7 +145,7 @@ static void keypress(int key, int shift, int control, int alt)
 
 		case 'c':
 			if (control && alt) {
-				INFO_OUT("\e[1;32mUser requested log of camera state:\e[0m\n");
+				PRINT_OUT("\e[1;32mUser requested log of camera state:\e[0m\n");
 				vis_log_camera_state(&vis_state.camera.input);
 			} else {
 				vis_move_camera(&vis_state.camera, 0, 10, 0);
