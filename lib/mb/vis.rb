@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'vis/version'
+require_relative 'vis/fast_gl'
 
 module MB
   module Vis
