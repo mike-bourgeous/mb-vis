@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'mb-util'
+MB::Util.sigquit_backtrace
+
 require 'mb/vis'
 
 RSpec.configure do |config|

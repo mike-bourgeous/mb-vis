@@ -1,11 +1,17 @@
 #!/usr/bin/env ruby
+# Interactive console for manually testing mb-vis.
+#
+# Usage: $0
+#
 # frozen_string_literal: true
 
 require 'bundler/setup'
 require 'mb/vis'
 
-# You can add fixtures and/or initialization code here to make experimenting
-# with your gem easier. You can also use a different console, if you like.
+require 'mb-util'
+MB::Util.sigquit_backtrace
+
+MB::U.print_header_help
 
 require 'irb'
 IRB.start(__FILE__)
